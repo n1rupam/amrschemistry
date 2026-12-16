@@ -444,7 +444,7 @@
 
   <!-- ==================== GAME ENGINE & DUAL-MODE LIVE LEADERBOARD ==================== -->
   <script type="module">
-    const LIVE_BOARD_URL = "https://script.google.com/macros/s/AKfycbwZwx6Ab3C4gqlaV-QxHs1gZsf_unFw7FPrHH7_Rii4XRUVklduiXVhCTUSnctN8Qki3Q/exec";
+    const LIVE_BOARD_URL = "https://script.google.com/macros/s/AKfycbxW4AKd3ZrVDGu8a20GvvJW8QeEsuNPiPCVjTFNuxFi48EfFw5z3u2MX-Dh4oHpyHAFYg/exec";
 
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -889,15 +889,17 @@
     }
 
     function recordMistake(x = CW / 2, y = CH / 2, msg = "✕") {
+      if (G.paused) return;
+      G.paused = true;
       G.attempts++;
-      G.roundBase = Math.max(200, G.roundBase - 60);
       buddyReact("dizzy");
       sfx("err");
       const wrap = document.getElementById("arena-wrap");
       wrap.classList.remove("shake-fx");
       void wrap.offsetWidth;
       wrap.classList.add("shake-fx");
-      popup(x, y, msg, "#fb7185");
+      popup(x, y, `${msg} • GAME OVER`, "#fb7185");
+      setTimeout(() => endGame(true), 700);
     }
 
     function completeRound(label = "✨ LOCKED!") {
@@ -1683,12 +1685,14 @@
       else if (idx === 7) initMix();
     }
 
-    async function endGame() {
+    async function endGame(failed = false) {
       G.active = false;
       document.getElementById("screen-game").classList.add("hidden");
       document.getElementById("screen-victory").classList.remove("hidden");
-      spawnConfetti();
-      sfx("win");
+      if (!failed) {
+        spawnConfetti();
+        sfx("win");
+      }
 
       const acc = G.attempts > 0 ? Math.round((G.hits / G.attempts) * 100) : 100;
       const wallSec = G.runStartMs ? Math.max(1, Math.round((Date.now() - G.runStartMs) / 1000)) : Math.round(G.totalTime);
