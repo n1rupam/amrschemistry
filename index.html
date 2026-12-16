@@ -1,0 +1,1998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FROSTLAB</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Fredoka', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: linear-gradient(165deg, #050b1a 0%, #0b1d3a 52%, #0d3252 100%);
+      color: #f8fafc;
+      font-family: 'Fredoka', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    #aurora-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .frosted {
+      background: rgba(8, 20, 42, 0.68);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      box-shadow: 0 12px 36px rgba(2, 8, 23, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .frosted-soft {
+      background: rgba(7, 17, 36, 0.58);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+
+    .neon-btn {
+      transition: transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1), box-shadow 0.15s ease, filter 0.15s ease;
+      cursor: pointer;
+    }
+    .neon-btn:hover:not(:disabled) { transform: translateY(-2px); filter: brightness(1.12); }
+    .neon-btn:active:not(:disabled) { transform: scale(0.95); }
+    .neon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    @keyframes shake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-7px, 3px); }
+      40% { transform: translate(7px, -3px); }
+      60% { transform: translate(-5px, -2px); }
+      80% { transform: translate(5px, 2px); }
+    }
+    .shake-fx { animation: shake 0.32s ease-in-out; }
+
+    @keyframes buddyBounce {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-6px) scale(1.08); }
+    }
+    .buddy-happy { animation: buddyBounce 0.42s ease-in-out 2; }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 14px rgba(34, 211, 238, 0.45); }
+      50% { box-shadow: 0 0 28px rgba(52, 211, 153, 0.85); }
+    }
+    .glow-pulse { animation: pulseGlow 2.2s infinite ease-in-out; }
+
+    input[type="range"].neon-range {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 14px;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, #22d3ee 0%, #34d399 50%, #e879f9 100%);
+      outline: none;
+    }
+    input[type="range"].neon-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 4px solid #22d3ee;
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.9);
+      cursor: pointer;
+    }
+    input[type="range"].neon-range::-moz-range-thumb {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 4px solid #22d3ee;
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.9);
+      cursor: pointer;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 9999px; }
+  </style>
+</head>
+<body>
+  <!-- Full-bleed Winter Aurora & Parallax Snow Canvas -->
+  <canvas id="aurora-canvas"></canvas>
+
+  <!-- Main Viewport Shell (100dvh, Zero Page Scroll) -->
+  <div id="app" class="relative z-10 w-full h-[100dvh] flex flex-col overflow-hidden">
+
+    <!-- ==================== 1. START SCREEN ==================== -->
+    <section id="screen-start" class="w-full h-full flex flex-col items-center justify-center p-4 gap-3.5">
+      <!-- Logo & Title -->
+      <div class="flex flex-col items-center">
+        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-gradient-to-br from-cyan-400 via-emerald-400 to-violet-400 p-[2px] shadow-2xl shadow-cyan-500/30 mb-2.5 glow-pulse">
+          <div class="w-full h-full rounded-[22px] bg-[#08152b] flex items-center justify-center">
+            <svg viewBox="0 0 64 64" class="w-11 h-11 sm:w-12 sm:h-12">
+              <defs>
+                <linearGradient id="logoG" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#22d3ee" />
+                  <stop offset="55%" stop-color="#34d399" />
+                  <stop offset="100%" stop-color="#e879f9" />
+                </linearGradient>
+              </defs>
+              <path d="M24 10h16M27 10v14L13 48a6 6 0 0 0 5.2 9h27.6a6 6 0 0 0 5.2-9L37 24V10" fill="none" stroke="url(#logoG)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M18 44c6-3 12 3 18 0s10-2 10 0l3 5a4 4 0 0 1-3.5 6H18.5a4 4 0 0 1-3.5-6z" fill="url(#logoG)" opacity="0.82" />
+              <circle cx="32" cy="34" r="3" fill="#fff" />
+              <path d="M32 27v14M25 34h14M27 29l10 10M37 29L27 39" stroke="#e0f2fe" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </div>
+        </div>
+        <h1 class="font-display text-5xl sm:text-6xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-200 via-white to-emerald-200 drop-shadow-[0_0_24px_rgba(34,211,238,0.55)]">
+          FROSTLAB
+        </h1>
+      </div>
+
+      <!-- Live #1 Leader Ticker & Connection Pill -->
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <button id="leader-ticker" type="button" class="neon-btn frosted rounded-full px-4 py-1.5 flex items-center gap-2 border-amber-400/45 text-xs sm:text-sm font-mono font-bold text-amber-200">
+          <span>👑 #1</span>
+          <span id="ticker-text" class="text-white">—</span>
+        </button>
+        <div id="status-pill-start" class="frosted-soft rounded-full px-3 py-1.5 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span><span>LOCAL</span>
+        </div>
+      </div>
+
+      <!-- Minimal Frosted Check-In Card -->
+      <form id="start-form" class="frosted w-full max-w-sm rounded-3xl p-5 sm:p-6 space-y-3.5">
+        <div class="space-y-2.5">
+          <input
+            id="input-name"
+            type="text"
+            required
+            maxlength="24"
+            placeholder="Name"
+            class="w-full px-4 py-3 rounded-2xl bg-slate-950/75 border border-cyan-400/30 text-white placeholder-slate-400 text-base font-medium focus:outline-none focus:border-cyan-300 focus:ring-2 focus:ring-cyan-400/30"
+          />
+          <div class="grid grid-cols-2 gap-2.5">
+            <input
+              id="input-class"
+              type="text"
+              required
+              maxlength="10"
+              placeholder="Class (9-A)"
+              class="w-full px-3.5 py-3 rounded-2xl bg-slate-950/75 border border-slate-600/50 text-white placeholder-slate-400 text-sm font-mono focus:outline-none focus:border-emerald-300"
+            />
+            <input
+              id="input-roll"
+              type="text"
+              required
+              maxlength="10"
+              placeholder="Roll No."
+              class="w-full px-3.5 py-3 rounded-2xl bg-slate-950/75 border border-slate-600/50 text-white placeholder-slate-400 text-sm font-mono focus:outline-none focus:border-emerald-300"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          class="neon-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-emerald-400 to-teal-400 text-slate-950 font-display font-bold text-xl tracking-wide shadow-xl shadow-cyan-500/30"
+        >
+          ▶ PLAY
+        </button>
+
+        <div class="grid grid-cols-2 gap-2.5 pt-0.5">
+          <button
+            id="btn-start-board"
+            type="button"
+            class="neon-btn py-2.5 rounded-2xl frosted-soft hover:border-amber-400/60 text-amber-200 font-bold text-sm flex items-center justify-center gap-1.5"
+          >
+            <span>🏆</span><span>LIVE BOARD</span>
+          </button>
+          <button
+            id="btn-start-formulas"
+            type="button"
+            class="neon-btn py-2.5 rounded-2xl frosted-soft hover:border-cyan-400/60 text-cyan-200 font-bold text-sm flex items-center justify-center gap-1.5"
+          >
+            <span>🧪</span><span>FORMULAS</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ==================== 2. GAMEPLAY SCREEN ==================== -->
+    <section id="screen-game" class="hidden w-full h-full flex flex-col p-2.5 sm:p-3.5 gap-2 max-w-5xl mx-auto">
+      <!-- Top Minimal HUD Bar -->
+      <div class="frosted rounded-2xl px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0">
+        <!-- 8 Progress Orbs -->
+        <div id="hud-dots" class="flex items-center gap-1 sm:gap-1.5"></div>
+
+        <!-- Calm Count-Up Stopwatch, Live Speed Bonus, Total Score -->
+        <div class="flex items-center gap-1.5 sm:gap-2.5 font-mono font-extrabold text-xs sm:text-sm">
+          <div id="hud-timer" class="px-2.5 py-1 rounded-xl bg-slate-950/70 border border-cyan-400/35 text-cyan-200 min-w-[68px] text-center">
+            ⏱ 0:00
+          </div>
+          <div id="hud-speed" class="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-300 min-w-[70px] text-center">
+            ⚡ +500
+          </div>
+          <div id="hud-score" class="px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 min-w-[60px] text-center">
+            0
+          </div>
+        </div>
+
+        <!-- Formula & Mute Icons -->
+        <div class="flex items-center gap-1.5">
+          <button id="btn-game-formulas" type="button" class="neon-btn w-8 h-8 sm:w-9 sm:h-9 rounded-xl frosted-soft text-cyan-200 font-mono font-extrabold text-sm flex items-center justify-center" title="Formulas">?</button>
+          <button id="btn-mute" type="button" class="neon-btn w-8 h-8 sm:w-9 sm:h-9 rounded-xl frosted-soft text-slate-100 text-sm flex items-center justify-center" title="Sound">🔊</button>
+        </div>
+      </div>
+
+      <!-- Dedicated Centered Target Box (Unobstructed, Short, Always Visible) -->
+      <div class="w-full flex justify-center shrink-0 z-20">
+        <div id="target-pill" class="frosted rounded-2xl px-4 py-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-cyan-400/60 shadow-[0_0_20px_rgba(34,211,238,0.28)] max-w-[94vw]">
+          <span class="px-2 py-0.5 rounded-lg bg-cyan-400/20 border border-cyan-300/40 text-[10px] sm:text-[11px] font-mono font-extrabold uppercase tracking-widest text-cyan-200 shrink-0">TARGET</span>
+          <span id="target-main" class="font-mono font-extrabold text-white text-[clamp(0.95rem,2.3vw,1.3rem)] leading-tight whitespace-nowrap">...</span>
+          <span id="target-ref" class="px-2 py-0.5 rounded-lg bg-slate-950/75 border border-amber-400/35 font-mono font-bold text-amber-200 text-[11px] sm:text-xs whitespace-nowrap"></span>
+        </div>
+      </div>
+
+      <!-- Central Interactive Canvas Arena -->
+      <div id="arena-wrap" class="relative flex-1 min-h-0 frosted rounded-3xl overflow-hidden">
+        <canvas id="game-canvas"></canvas>
+
+        <!-- Compact Live Readout Pill (Top-Right) -->
+        <div id="live-pill" class="absolute top-2.5 right-2.5 z-10 pointer-events-none frosted rounded-xl px-3 py-1 font-mono font-extrabold text-emerald-300 text-xs sm:text-sm">
+          ...
+        </div>
+
+        <!-- Expressive Animated Lab Buddy Mascot (Top-Left) -->
+        <div id="lab-buddy" class="absolute top-2.5 left-2.5 z-10 pointer-events-none w-11 h-11 sm:w-14 sm:h-14">
+          <svg viewBox="0 0 64 64" class="w-full h-full drop-shadow-[0_4px_12px_rgba(34,211,238,0.5)]">
+            <path d="M24 8h16M27 8v12L12 46a7 7 0 0 0 6 10.5h28a7 7 0 0 0 6-10.5L37 20V8" fill="rgba(14,34,64,0.85)" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            <path id="buddy-liq" d="M16 42c6-3 10 3 16 0s10-3 16 0l3 5a5 5 0 0 1-4.5 7.5h-29A5 5 0 0 1 13 47z" fill="#22d3ee" opacity="0.88" />
+            <g id="buddy-eyes-normal">
+              <circle cx="26" cy="39" r="3.6" fill="#fff" />
+              <circle cx="38" cy="39" r="3.6" fill="#fff" />
+              <circle id="pupil-l" cx="26" cy="39" r="1.8" fill="#071124" />
+              <circle id="pupil-r" cx="38" cy="39" r="1.8" fill="#071124" />
+              <path d="M29 45q3 3 6 0" fill="none" stroke="#071124" stroke-width="2.2" stroke-linecap="round" />
+            </g>
+            <g id="buddy-eyes-dizzy" class="hidden">
+              <path d="M23 36l6 6M29 36l-6 6M35 36l6 6M41 36l-6 6" stroke="#fb7185" stroke-width="2.4" stroke-linecap="round" />
+              <circle cx="32" cy="46" r="2.5" fill="none" stroke="#fb7185" stroke-width="2" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- Round Score Breakdown Toast Overlay -->
+        <div id="round-toast" class="hidden absolute inset-0 z-20 bg-slate-950/75 backdrop-blur-md flex flex-col items-center justify-center p-4">
+          <div class="frosted rounded-3xl px-7 py-5 text-center space-y-2.5 border-emerald-400/50">
+            <div id="rt-title" class="font-display text-2xl sm:text-3xl font-bold text-emerald-300">✨ LOCKED!</div>
+            <div class="flex items-center justify-center gap-2.5 font-mono font-bold text-xs sm:text-sm">
+              <span id="rt-base" class="px-2.5 py-1 rounded-xl bg-cyan-500/20 text-cyan-200">+500</span>
+              <span id="rt-speed" class="px-2.5 py-1 rounded-xl bg-amber-500/20 text-amber-300">⚡ +420</span>
+              <span id="rt-time" class="px-2.5 py-1 rounded-xl bg-slate-800/80 text-slate-200">⏱ 0:12</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tactile Action Dock -->
+      <div id="action-dock" class="frosted rounded-2xl px-3 sm:px-4 py-2.5 shrink-0"></div>
+    </section>
+
+    <!-- ==================== 3. FINISH / SUBMISSION SCREEN ==================== -->
+    <section id="screen-victory" class="hidden w-full h-full flex flex-col items-center justify-center p-3 sm:p-4">
+      <div class="frosted w-full max-w-lg rounded-3xl p-5 sm:p-6 text-center space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div id="vic-rank-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-200 font-mono font-extrabold text-xs">
+            <span>⏳</span><span>RANKING...</span>
+          </div>
+          <div id="vic-seed" class="px-3 py-1 rounded-full bg-slate-950/70 border border-slate-700 font-mono font-bold text-[11px] text-slate-300">
+            #FL-0000
+          </div>
+        </div>
+
+        <div>
+          <h2 id="vic-name" class="font-display text-2xl sm:text-3xl font-bold text-white">CADET</h2>
+          <p id="vic-meta" class="font-mono text-xs text-cyan-300">9-A</p>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="frosted-soft rounded-2xl p-2.5">
+            <div class="text-[10px] font-mono text-slate-400">SCORE</div>
+            <div id="vic-score" class="font-mono text-xl sm:text-2xl font-extrabold text-emerald-300">0</div>
+          </div>
+          <div class="frosted-soft rounded-2xl p-2.5">
+            <div class="text-[10px] font-mono text-slate-400">TIME</div>
+            <div id="vic-time" class="font-mono text-xl sm:text-2xl font-extrabold text-amber-300">0:00</div>
+          </div>
+          <div class="frosted-soft rounded-2xl p-2.5">
+            <div class="text-[10px] font-mono text-slate-400">ACC</div>
+            <div id="vic-acc" class="font-mono text-xl sm:text-2xl font-extrabold text-cyan-300">100%</div>
+          </div>
+        </div>
+
+        <!-- 8 Compact Round Badges -->
+        <div id="vic-rounds" class="grid grid-cols-4 gap-1.5 font-mono text-[11px]"></div>
+
+        <div class="grid grid-cols-3 gap-2 pt-1">
+          <button id="btn-vic-board" type="button" class="neon-btn py-3 rounded-2xl bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold text-xs sm:text-sm">
+            🏆 LIVE BOARD
+          </button>
+          <button id="btn-vic-card" type="button" class="neon-btn py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-bold text-xs sm:text-sm">
+            📸 SAVE CARD
+          </button>
+          <button id="btn-vic-again" type="button" class="neon-btn py-3 rounded-2xl frosted-soft text-white font-bold text-xs sm:text-sm">
+            ↻ NEW RUN
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. LIVE LEADERBOARD MODAL ==================== -->
+    <div id="modal-lb" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+      <div class="frosted w-full max-w-2xl max-h-[90dvh] rounded-3xl flex flex-col overflow-hidden">
+        <!-- Header -->
+        <div class="px-4 sm:px-5 py-3 border-b border-cyan-400/20 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <h3 class="font-display text-xl sm:text-2xl font-bold text-amber-300 flex items-center gap-1.5">
+              <span>🏆</span><span>LIVE BOARD</span>
+            </h3>
+            <span id="status-pill-lb" class="frosted-soft rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold text-amber-300 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span><span>LOCAL</span>
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-lb-refresh" type="button" class="neon-btn w-8 h-8 rounded-xl frosted-soft text-cyan-200 font-bold text-sm" title="Refresh">↻</button>
+            <button id="btn-close-lb" type="button" class="neon-btn w-8 h-8 rounded-xl frosted-soft text-white font-bold text-sm">✕</button>
+          </div>
+        </div>
+
+        <!-- Top 3 Winter Podium -->
+        <div id="lb-podium" class="px-4 pt-3 pb-2 grid grid-cols-3 items-end gap-2 border-b border-slate-800/70"></div>
+
+        <!-- Controls: Best/All, Score/Fastest, Search -->
+        <div class="px-4 py-2.5 border-b border-slate-800/70 flex flex-wrap items-center gap-2">
+          <div class="flex items-center rounded-xl bg-slate-950/75 p-0.5 border border-slate-700/70">
+            <button id="btn-mode-best" type="button" class="px-2.5 py-1 rounded-lg bg-cyan-500/30 text-cyan-100 font-mono font-bold text-[11px]">BEST</button>
+            <button id="btn-mode-all" type="button" class="px-2.5 py-1 rounded-lg text-slate-400 font-mono font-bold text-[11px]">ALL</button>
+          </div>
+          <div class="flex items-center rounded-xl bg-slate-950/75 p-0.5 border border-slate-700/70">
+            <button id="btn-sort-score" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-500/30 text-emerald-100 font-mono font-bold text-[11px]">SCORE</button>
+            <button id="btn-sort-time" type="button" class="px-2.5 py-1 rounded-lg text-slate-400 font-mono font-bold text-[11px]">FASTEST</button>
+          </div>
+          <input id="lb-search" type="text" placeholder="🔍 Name / Class..." class="flex-1 min-w-[130px] px-3 py-1.5 rounded-xl bg-slate-950/75 border border-slate-700 text-white text-xs font-mono focus:outline-none focus:border-cyan-400" />
+        </div>
+
+        <!-- Scrollable Rankings Table (Roll No. kept strictly private) -->
+        <div class="flex-1 overflow-y-auto scroll-thin px-3 sm:px-4 py-2">
+          <table class="w-full text-left font-mono text-xs sm:text-sm">
+            <thead class="text-[10px] text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-1.5 px-1.5">#</th>
+                <th class="py-1.5 px-1.5">PLAYER</th>
+                <th class="py-1.5 px-1.5 text-right">SCORE</th>
+                <th class="py-1.5 px-1.5 text-right">TIME</th>
+              </tr>
+            </thead>
+            <tbody id="lb-body" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 5. FORMULA CARD MODAL ==================== -->
+    <div id="modal-formulas" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+      <div class="frosted w-full max-w-lg rounded-3xl p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="font-display text-xl font-bold text-cyan-300">🧪 FORMULAS</span>
+          <button id="btn-close-formulas" type="button" class="neon-btn px-3.5 py-1.5 rounded-xl bg-cyan-400 text-slate-950 font-bold text-sm">▶</button>
+        </div>
+
+        <div class="space-y-2 font-mono text-xs sm:text-sm text-white">
+          <div class="frosted-soft rounded-2xl p-2.5 text-center border-cyan-400/30">
+            n = W / M = V / 22.4 = N / (6.022×10²³)
+          </div>
+          <div class="frosted-soft rounded-2xl p-2.5 text-center border-emerald-400/30">
+            MF = n × EF &nbsp;|&nbsp; % = (m / M) × 100
+          </div>
+          <div class="frosted-soft rounded-2xl p-2.5 text-center border-fuchsia-400/30">
+            M = n / V(L) &nbsp;|&nbsp; m = n / W(kg) &nbsp;|&nbsp; χ = nₐ / (nₐ + nᵦ)
+          </div>
+          <div class="frosted-soft rounded-2xl p-2.5 text-center border-amber-400/30">
+            M₁V₁ = M₂V₂ &nbsp;|&nbsp; M_f = (M₁V₁ + M₂V₂) / (V₁ + V₂)
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Offscreen High-Res PNG Score Card Canvas -->
+    <canvas id="cert-canvas" width="1200" height="720" class="hidden"></canvas>
+  </div>
+
+  <!-- ==================== GAME ENGINE & DUAL-MODE LIVE LEADERBOARD ==================== -->
+  <script type="module">
+    const LIVE_BOARD_URL = "https://script.google.com/macros/s/AKfycbwoW2c4oN51bzdiGnjASeM9OHurTW7nAC0AseMdsoYGMIjH6GgenMuUsRlRts0Er02nLg/exec";
+
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // ==================== 1. AURORA & SNOW BACKGROUND ====================
+    const auroraC = document.getElementById("aurora-canvas");
+    const aCtx = auroraC.getContext("2d");
+    let AW = 0, AH = 0;
+    const flakes = [];
+    const confetti = [];
+
+    function resizeAurora() {
+      AW = auroraC.width = window.innerWidth;
+      AH = auroraC.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resizeAurora);
+    resizeAurora();
+
+    for (let i = 0; i < 65; i++) {
+      flakes.push({
+        x: Math.random() * AW, y: Math.random() * AH,
+        r: Math.random() * 2.2 + 0.7, vy: Math.random() * 0.55 + 0.2,
+        vx: Math.random() * 0.35 - 0.17, alpha: Math.random() * 0.45 + 0.15
+      });
+    }
+
+    function spawnConfetti() {
+      const cols = ["#22d3ee", "#34d399", "#e879f9", "#fbbf24", "#ffffff"];
+      for (let i = 0; i < 90; i++) {
+        confetti.push({
+          x: Math.random() * AW, y: -20 - Math.random() * 220,
+          vx: (Math.random() - 0.5) * 3, vy: Math.random() * 3 + 2,
+          rot: Math.random() * Math.PI * 2, vr: (Math.random() - 0.5) * 0.15,
+          w: Math.random() * 8 + 5, h: Math.random() * 5 + 3,
+          col: cols[Math.floor(Math.random() * cols.length)]
+        });
+      }
+    }
+
+    function drawAurora(t) {
+      aCtx.clearRect(0, 0, AW, AH);
+      const time = t * 0.0004;
+      const ribbons = [
+        { y: AH * 0.18, amp: 45, col: "rgba(34,211,238,0.16)", freq: 0.0022, ph: 0 },
+        { y: AH * 0.28, amp: 55, col: "rgba(52,211,153,0.13)", freq: 0.0018, ph: 2.1 },
+        { y: AH * 0.12, amp: 35, col: "rgba(232,121,249,0.10)", freq: 0.0028, ph: 4.2 }
+      ];
+      for (const rb of ribbons) {
+        const g = aCtx.createLinearGradient(0, rb.y - 90, 0, rb.y + 130);
+        g.addColorStop(0, "transparent"); g.addColorStop(0.5, rb.col); g.addColorStop(1, "transparent");
+        aCtx.fillStyle = g;
+        aCtx.beginPath();
+        aCtx.moveTo(0, rb.y + 120);
+        for (let x = 0; x <= AW; x += 28) {
+          aCtx.lineTo(x, rb.y + Math.sin(x * rb.freq + time + rb.ph) * rb.amp + Math.cos(x * rb.freq * 0.5 - time) * 20);
+        }
+        aCtx.lineTo(AW, rb.y + 140); aCtx.closePath(); aCtx.fill();
+      }
+      for (const f of flakes) {
+        aCtx.fillStyle = `rgba(224,242,254,${f.alpha})`;
+        aCtx.beginPath(); aCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2); aCtx.fill();
+        f.y += f.vy; f.x += f.vx + Math.sin(time * 2 + f.y * 0.01) * 0.2;
+        if (f.y > AH + 4) { f.y = -4; f.x = Math.random() * AW; }
+        if (f.x > AW + 4) f.x = -4; if (f.x < -4) f.x = AW + 4;
+      }
+      for (let i = confetti.length - 1; i >= 0; i--) {
+        const c = confetti[i];
+        c.x += c.vx; c.y += c.vy; c.rot += c.vr;
+        if (c.y > AH + 20) { confetti.splice(i, 1); continue; }
+        aCtx.save(); aCtx.translate(c.x, c.y); aCtx.rotate(c.rot);
+        aCtx.fillStyle = c.col; aCtx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); aCtx.restore();
+      }
+      requestAnimationFrame(drawAurora);
+    }
+    requestAnimationFrame(drawAurora);
+
+    // ==================== 2. WEB AUDIO SYNTH ====================
+    let muted = false;
+    let actx = null;
+    function getACtx() {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === "suspended") actx.resume();
+      return actx;
+    }
+    function sfx(type, pitch = 1) {
+      if (muted) return;
+      try {
+        const c = getACtx(), now = c.currentTime;
+        const o = c.createOscillator(), g = c.createGain();
+        o.connect(g); g.connect(c.destination);
+        if (type === "pop") {
+          o.type = "triangle"; o.frequency.setValueAtTime(420 * pitch, now);
+          o.frequency.exponentialRampToValueAtTime(680 * pitch, now + 0.1);
+          g.gain.setValueAtTime(0.12, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          o.start(now); o.stop(now + 0.15);
+        } else if (type === "glug") {
+          o.type = "sine"; o.frequency.setValueAtTime(280, now);
+          o.frequency.exponentialRampToValueAtTime(540, now + 0.09);
+          g.gain.setValueAtTime(0.09, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+          o.start(now); o.stop(now + 0.11);
+        } else if (type === "err") {
+          o.type = "sawtooth"; o.frequency.setValueAtTime(175, now);
+          o.frequency.linearRampToValueAtTime(92, now + 0.24);
+          g.gain.setValueAtTime(0.1, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+          o.start(now); o.stop(now + 0.27);
+        } else if (type === "win") {
+          o.type = "triangle";
+          [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => o.frequency.setValueAtTime(f, now + i * 0.08));
+          g.gain.setValueAtTime(0.13, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+          o.start(now); o.stop(now + 0.47);
+        }
+      } catch (e) {}
+    }
+
+    // ==================== 3. DUAL-MODE LIVE LEADERBOARD ENGINE ====================
+    const appId = typeof __app_id !== "undefined" ? __app_id : "default-app-id";
+    let backendMode = "local"; // 'sheets' | 'firebase' | 'local'
+    let db = null, auth = null, fbUser = null;
+    let lbRows = [];
+    let lbFilterMode = "best"; // 'best' | 'all'
+    let lbSort = "score"; // 'score' | 'time'
+    let lbRefreshTimer = null;
+    let lastRankText = "RANK #1";
+
+    function setStatusUI(isLive) {
+      const html = isLive
+        ? `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>LIVE</span>`
+        : `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>LOCAL</span>`;
+      const clsStart = isLive
+        ? "frosted-soft rounded-full px-3 py-1.5 text-[11px] font-mono font-bold text-emerald-300 border-emerald-400/40 flex items-center gap-1.5"
+        : "frosted-soft rounded-full px-3 py-1.5 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5";
+      const clsLb = isLive
+        ? "frosted-soft rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold text-emerald-300 border-emerald-400/40 flex items-center gap-1"
+        : "frosted-soft rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold text-amber-300 flex items-center gap-1";
+      const s1 = document.getElementById("status-pill-start");
+      const s2 = document.getElementById("status-pill-lb");
+      if (s1) { s1.className = clsStart; s1.innerHTML = html; }
+      if (s2) { s2.className = clsLb; s2.innerHTML = html; }
+    }
+
+    function normalizeBoardData(raw) {
+      const arr = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+        ? raw.data
+        : Array.isArray(raw?.scores)
+        ? raw.scores
+        : Array.isArray(raw?.leaderboard)
+        ? raw.leaderboard
+        : [];
+      return arr.map((r) => ({
+        name: String(r.name || r.Name || "Cadet").trim(),
+        className: String(r.className || r.class || r.cls || r.Class || "-").trim(),
+        score: Number(r.score ?? r.Score ?? 0),
+        totalTimeSec: Number(r.totalTimeSec ?? r.time ?? r.Time ?? 0),
+        accuracy: Number(r.accuracy ?? r.Accuracy ?? 100),
+        runSeed: String(r.runSeed || r.seed || r.runId || r["Run ID"] || "")
+      }));
+    }
+
+    async function fetchSheetsBoard() {
+      if (!LIVE_BOARD_URL) return;
+      try {
+        const res = await fetch(LIVE_BOARD_URL, { method: "GET", cache: "no-store" });
+        const json = await res.json();
+        lbRows = normalizeBoardData(json);
+        setStatusUI(true);
+        updateLeaderTicker();
+        renderLB();
+      } catch (e) {
+        console.warn("Live board fetch error:", e);
+      }
+    }
+
+    async function initLiveBackend() {
+      // Mode 1: Google Apps Script Web App URL (GitHub Pages Live Leaderboard)
+      if (LIVE_BOARD_URL && LIVE_BOARD_URL.trim().length > 5) {
+        backendMode = "sheets";
+        setStatusUI(true);
+        await fetchSheetsBoard();
+        return;
+      }
+
+      // Mode 2: Firebase Firestore Real-Time Sync
+      try {
+        const cfgRaw = typeof __firebase_config !== "undefined" ? __firebase_config : window.__firebase_config;
+        if (cfgRaw) {
+          const cfg = typeof cfgRaw === "string" ? JSON.parse(cfgRaw) : cfgRaw;
+          const app = initializeApp(cfg);
+          auth = getAuth(app);
+          db = getFirestore(app);
+          if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+            fbUser = (await signInWithCustomToken(auth, __initial_auth_token)).user;
+          } else {
+            fbUser = (await signInAnonymously(auth)).user;
+          }
+          backendMode = "firebase";
+          setStatusUI(true);
+          const colRef = collection(db, "artifacts", appId, "public", "data", "frostlab_scores");
+          onSnapshot(
+            colRef,
+            (snap) => {
+              const list = [];
+              snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+              lbRows = normalizeBoardData(list);
+              updateLeaderTicker();
+              renderLB();
+            },
+            (err) => console.error("Leaderboard snapshot error:", err)
+          );
+          return;
+        }
+      } catch (e) {
+        console.warn("Firebase unavailable, using local fallback.", e);
+      }
+
+      // Mode 3: Local fallback
+      backendMode = "local";
+      setStatusUI(false);
+      updateLeaderTicker();
+      renderLB();
+    }
+
+    function getBestList(rows) {
+      const map = new Map();
+      for (const r of rows) {
+        const key = `${r.name.toLowerCase()}|${r.className.toLowerCase()}`;
+        const prev = map.get(key);
+        if (!prev || r.score > prev.score || (r.score === prev.score && r.totalTimeSec < prev.totalTimeSec)) {
+          map.set(key, r);
+        }
+      }
+      return Array.from(map.values());
+    }
+
+    function computeMyRank(score, timeSec, seed) {
+      const best = getBestList(lbRows).sort((a, b) => (b.score - a.score) || (a.totalTimeSec - b.totalTimeSec));
+      const idx = best.findIndex((r) =>
+        (seed && r.runSeed === seed) ||
+        (r.name.toLowerCase() === G.name.toLowerCase() && r.className.toLowerCase() === G.className.toLowerCase())
+      );
+      const rank = idx >= 0 ? idx + 1 : best.length + 1;
+      const total = Math.max(best.length, rank);
+      return { rank, total };
+    }
+
+    function pingServerStart(runId) {
+      if (backendMode !== "sheets" || !LIVE_BOARD_URL) return;
+      fetch(LIVE_BOARD_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action: "start", runId })
+      }).catch(() => {});
+    }
+
+    async function submitLiveScore(payload) {
+      const badge = document.getElementById("vic-rank-badge");
+      try {
+        if (backendMode === "sheets" && LIVE_BOARD_URL) {
+          const res = await fetch(LIVE_BOARD_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payload)
+          });
+          const json = await res.json();
+          const updated = normalizeBoardData(json);
+          if (updated.length > 0) {
+            lbRows = updated;
+          } else {
+            await fetchSheetsBoard();
+            if (!lbRows.some((r) => r.runSeed && (r.runSeed === payload.runSeed || r.runSeed === payload.runId))) {
+              lbRows.push(normalizeBoardData([payload])[0]);
+            }
+          }
+        } else if (backendMode === "firebase" && db) {
+          if (!fbUser) fbUser = (await signInAnonymously(auth)).user;
+          if (fbUser) {
+            const colRef = collection(db, "artifacts", appId, "public", "data", "frostlab_scores");
+            await addDoc(colRef, { ...payload, timestamp: serverTimestamp() });
+          }
+          lbRows.push(normalizeBoardData([payload])[0]);
+        } else {
+          lbRows.push(normalizeBoardData([payload])[0]);
+        }
+      } catch (e) {
+        console.warn("Score submit fallback:", e);
+        lbRows.push(normalizeBoardData([payload])[0]);
+      }
+
+      updateLeaderTicker();
+      renderLB();
+      const { rank, total } = computeMyRank(payload.score, payload.totalTimeSec, payload.runSeed);
+      lastRankText = `RANK #${rank} OF ${total}`;
+      badge.className = "inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 font-mono font-extrabold text-xs";
+      badge.innerHTML = `<span>🏆</span><span>${lastRankText}</span>`;
+    }
+
+    function updateLeaderTicker() {
+      const el = document.getElementById("ticker-text");
+      if (!el) return;
+      const best = getBestList(lbRows).sort((a, b) => (b.score - a.score) || (a.totalTimeSec - b.totalTimeSec));
+      if (!best.length) {
+        el.textContent = "BE FIRST!";
+        return;
+      }
+      const top = best[0];
+      el.textContent = `${top.name} • ${top.score.toLocaleString()} • ${fmtTimeShort(top.totalTimeSec)}`;
+    }
+
+    // ==================== 4. LAB BUDDY MASCOT ====================
+    const buddyEl = document.getElementById("lab-buddy");
+    const pupilL = document.getElementById("pupil-l");
+    const pupilR = document.getElementById("pupil-r");
+    const eyesNorm = document.getElementById("buddy-eyes-normal");
+    const eyesDizzy = document.getElementById("buddy-eyes-dizzy");
+    const buddyLiq = document.getElementById("buddy-liq");
+
+    window.addEventListener("pointermove", (e) => {
+      const rect = buddyEl.getBoundingClientRect();
+      if (rect.width === 0) return;
+      const ang = Math.atan2(e.clientY - (rect.top + rect.height / 2), e.clientX - (rect.left + rect.width / 2));
+      pupilL.setAttribute("cx", 26 + Math.cos(ang) * 1.6);
+      pupilL.setAttribute("cy", 39 + Math.sin(ang) * 1.6);
+      pupilR.setAttribute("cx", 38 + Math.cos(ang) * 1.6);
+      pupilR.setAttribute("cy", 39 + Math.sin(ang) * 1.6);
+    });
+
+    function buddyReact(mood) {
+      buddyEl.classList.remove("buddy-happy");
+      void buddyEl.offsetWidth;
+      if (mood === "happy") {
+        eyesNorm.classList.remove("hidden"); eyesDizzy.classList.add("hidden");
+        buddyLiq.setAttribute("fill", "#34d399");
+        buddyEl.classList.add("buddy-happy");
+      } else {
+        eyesNorm.classList.add("hidden"); eyesDizzy.classList.remove("hidden");
+        buddyLiq.setAttribute("fill", "#fb7185");
+        setTimeout(() => {
+          eyesNorm.classList.remove("hidden"); eyesDizzy.classList.add("hidden");
+          buddyLiq.setAttribute("fill", "#22d3ee");
+        }, 800);
+      }
+    }
+
+    // ==================== 5. ANTI-MEMORIZATION PROCEDURAL ENGINE ====================
+    let recentKeys = [];
+    try {
+      const saved = sessionStorage.getItem("frostlab_recent");
+      if (saved) recentKeys = JSON.parse(saved);
+    } catch (e) {}
+
+    function pickFresh(pool, keyFn) {
+      const fresh = pool.filter((item) => !recentKeys.includes(keyFn(item)));
+      const src = fresh.length ? fresh : pool;
+      const chosen = src[Math.floor(Math.random() * src.length)];
+      recentKeys.push(keyFn(chosen));
+      if (recentKeys.length > 50) recentKeys.shift();
+      try { sessionStorage.setItem("frostlab_recent", JSON.stringify(recentKeys)); } catch (e) {}
+      return chosen;
+    }
+
+    function makeRunSeed() {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let s = "#FL-";
+      for (let i = 0; i < 4; i++) s += chars[Math.floor(Math.random() * chars.length)];
+      return s;
+    }
+
+    function fmtTimeShort(sec) {
+      const s = Math.max(0, Math.round(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${r < 10 ? "0" : ""}${r}`;
+    }
+
+    function subNum(n) {
+      const map = "₀₁₂₃₄₅₆₇₈₉";
+      return String(n).split("").map((d) => map[d]).join("");
+    }
+
+    // ==================== 6. CORE GAME STATE & TIME-DEPENDENT SCORING ====================
+    const G = {
+      name: "Cadet",
+      className: "9-A",
+      rollNo: "1",
+      runSeed: "#FL-0000",
+      runId: "",
+      runStartMs: 0,
+      roundStartMs: 0,
+      round: 0,
+      score: 0,
+      roundBase: 500,
+      roundElapsed: 0,
+      totalTime: 0,
+      hits: 0,
+      attempts: 0,
+      roundLogs: [],
+      active: false,
+      paused: false,
+      lastTs: 0,
+      particles: [],
+      popups: []
+    };
+
+    function currentSpeedBonus() {
+      const grace = G.round <= 1 ? 8 : 5;
+      const decayed = Math.round(500 * Math.exp(-Math.max(0, G.roundElapsed - grace) / 38));
+      return Math.max(50, decayed);
+    }
+
+    const gCanvas = document.getElementById("game-canvas");
+    const ctx = gCanvas.getContext("2d");
+    let CW = 800, CH = 420;
+
+    function resizeGame() {
+      const p = gCanvas.parentElement;
+      if (!p) return;
+      const r = p.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        CW = gCanvas.width = Math.floor(r.width);
+        CH = gCanvas.height = Math.floor(r.height);
+      }
+    }
+    window.addEventListener("resize", resizeGame);
+
+    function burst(x, y, col, count = 18) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = Math.random() * 4.5 + 1.5;
+        G.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, r: Math.random() * 3.8 + 2, col, life: 1 });
+      }
+    }
+    function popup(x, y, txt, col = "#34d399") {
+      G.popups.push({ x, y, txt, col, life: 1.15 });
+    }
+    function rr(c, x, y, w, h, r) {
+      c.beginPath();
+      c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r);
+      c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r);
+      c.arcTo(x, y, x + w, y, r); c.closePath();
+    }
+
+    function recordMistake(x = CW / 2, y = CH / 2, msg = "✕") {
+      G.attempts++;
+      G.roundBase = Math.max(200, G.roundBase - 60);
+      buddyReact("dizzy");
+      sfx("err");
+      const wrap = document.getElementById("arena-wrap");
+      wrap.classList.remove("shake-fx");
+      void wrap.offsetWidth;
+      wrap.classList.add("shake-fx");
+      popup(x, y, msg, "#fb7185");
+    }
+
+    function completeRound(label = "✨ LOCKED!") {
+      G.paused = true;
+      G.hits++;
+      G.attempts++;
+      const spd = currentSpeedBonus();
+      const gained = G.roundBase + spd;
+      G.score += gained;
+      G.totalTime += G.roundElapsed;
+      G.roundLogs.push({ id: G.round + 1, time: Number(G.roundElapsed.toFixed(1)), score: gained });
+      buddyReact("happy");
+      sfx("win");
+      updateHUD();
+
+      const toast = document.getElementById("round-toast");
+      document.getElementById("rt-title").textContent = label;
+      document.getElementById("rt-base").textContent = `+${G.roundBase}`;
+      document.getElementById("rt-speed").textContent = `⚡ +${spd}`;
+      document.getElementById("rt-time").textContent = `⏱ ${fmtTimeShort(G.roundElapsed)}`;
+      toast.classList.remove("hidden");
+
+      setTimeout(() => {
+        toast.classList.add("hidden");
+        G.paused = false;
+        if (G.round < 7) startRound(G.round + 1);
+        else endGame();
+      }, 1450);
+    }
+
+    function updateHUD() {
+      const dots = document.getElementById("hud-dots");
+      dots.innerHTML = Array.from({ length: 8 }, (_, i) => {
+        const cls = i < G.round
+          ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+          : i === G.round
+          ? "bg-cyan-300 scale-125 shadow-[0_0_10px_#22d3ee]"
+          : "bg-slate-700";
+        return `<span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full transition-all ${cls}"></span>`;
+      }).join("");
+      document.getElementById("hud-score").textContent = G.score;
+      document.getElementById("hud-timer").textContent = `⏱ ${fmtTimeShort(G.roundElapsed)}`;
+      document.getElementById("hud-speed").textContent = `⚡ +${currentSpeedBonus()}`;
+    }
+
+    function setTarget(mainText, refText = "") {
+      document.getElementById("target-main").textContent = mainText;
+      const refEl = document.getElementById("target-ref");
+      if (refText) {
+        refEl.textContent = refText;
+        refEl.classList.remove("hidden");
+      } else {
+        refEl.textContent = "";
+        refEl.classList.add("hidden");
+      }
+    }
+
+    // ==================== 7. ROUNDS 1 & 2: HOVER-BEAKER CATCHER ====================
+    const R1_GASES = [
+      { f: "CH₄", M: 16 }, { f: "NH₃", M: 17 }, { f: "H₂O", M: 18 }, { f: "N₂", M: 28 },
+      { f: "CO", M: 28 }, { f: "C₂H₆", M: 30 }, { f: "O₂", M: 32 }, { f: "H₂S", M: 34 },
+      { f: "CO₂", M: 44 }, { f: "NO₂", M: 46 }, { f: "SO₂", M: 64 }
+    ];
+    const R2_SPECIES = [
+      { f: "He", M: 4 }, { f: "C", M: 12 }, { f: "Ne", M: 20 }, { f: "Na", M: 23 },
+      { f: "Mg", M: 24 }, { f: "Al", M: 27 }, { f: "S", M: 32 }, { f: "Ca", M: 40 },
+      { f: "H₂O", M: 18 }, { f: "O₂", M: 32 }, { f: "CO₂", M: 44 }
+    ];
+
+    const rCatch = { cfg: null, cur: 0, x: 400, w: 112, h: 58, items: [], timer: 0, wave: 0, left: false, right: false, over: false };
+
+    function initCatch(isR2) {
+      const pool = isR2 ? R2_SPECIES : R1_GASES;
+      const targets = isR2 ? [1.5, 2.0, 2.5, 3.0] : [1.5, 2.0, 2.5, 3.0, 3.5];
+      const sp = pickFresh(pool, (x) => (isR2 ? "R2:" : "R1:") + x.f);
+      const target = targets[Math.floor(Math.random() * targets.length)];
+      const orbs = [
+        { lbl: `${sp.M} g`, mol: 1.0, kind: "mass" },
+        { lbl: `${sp.M / 2} g`, mol: 0.5, kind: "mass" }
+      ];
+      if (sp.M % 4 === 0) orbs.push({ lbl: `${sp.M / 4} g`, mol: 0.25, kind: "mass" });
+
+      if (!isR2) {
+        orbs.push({ lbl: "22.4 L", mol: 1.0, kind: "gas" });
+        orbs.push({ lbl: "11.2 L", mol: 0.5, kind: "gas" });
+        if (sp.M % 4 === 0) orbs.push({ lbl: "5.6 L", mol: 0.25, kind: "gas" });
+      } else {
+        orbs.push({ lbl: "6.02×10²³", mol: 1.0, kind: "part" });
+        orbs.push({ lbl: "3.01×10²³", mol: 0.5, kind: "part" });
+        if (sp.M % 4 === 0) orbs.push({ lbl: "1.505×10²³", mol: 0.25, kind: "part" });
+      }
+
+      rCatch.cfg = { f: sp.f, M: sp.M, target, orbs, col: isR2 ? "#34d399" : "#22d3ee" };
+      rCatch.cur = 0; rCatch.x = CW / 2; rCatch.items = []; rCatch.timer = 0.3; rCatch.over = false;
+
+      setTarget(`CATCH ${target.toFixed(1)} mol`, `${sp.f} • ${sp.M} g/mol`);
+      updateCatchPill();
+
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="c-left" type="button" class="neon-btn px-5 py-2.5 rounded-xl frosted-soft text-cyan-200 font-bold text-sm">◀</button>
+            <button id="c-right" type="button" class="neon-btn px-5 py-2.5 rounded-xl frosted-soft text-cyan-200 font-bold text-sm">▶</button>
+          </div>
+          <button id="c-dump" type="button" class="neon-btn px-5 py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 font-mono font-bold text-sm">
+            🗑 DUMP
+          </button>
+        </div>
+      `;
+      const bind = (id, k) => {
+        const el = document.getElementById(id);
+        el.addEventListener("pointerdown", () => (rCatch[k] = true));
+        el.addEventListener("pointerup", () => (rCatch[k] = false));
+        el.addEventListener("pointerleave", () => (rCatch[k] = false));
+      };
+      bind("c-left", "left"); bind("c-right", "right");
+      document.getElementById("c-dump").addEventListener("click", dumpBeaker);
+    }
+
+    function dumpBeaker() {
+      if (G.round > 1) return;
+      rCatch.cur = 0; rCatch.over = false; sfx("glug"); updateCatchPill();
+    }
+    function updateCatchPill() {
+      const el = document.getElementById("live-pill");
+      el.textContent = `${rCatch.cur.toFixed(2)} / ${rCatch.cfg.target.toFixed(2)} mol`;
+      el.className = rCatch.over
+        ? "absolute top-2.5 right-2.5 z-10 pointer-events-none frosted rounded-xl px-3 py-1 font-mono font-extrabold text-rose-400 text-xs sm:text-sm border-rose-400"
+        : "absolute top-2.5 right-2.5 z-10 pointer-events-none frosted rounded-xl px-3 py-1 font-mono font-extrabold text-emerald-300 text-xs sm:text-sm";
+    }
+
+    function updateCatch(dt) {
+      rCatch.wave += dt * 4.5;
+      const spd = Math.max(440, CW * 0.68);
+      if (rCatch.left) rCatch.x -= spd * dt;
+      if (rCatch.right) rCatch.x += spd * dt;
+      rCatch.x = Math.max(rCatch.w / 2 + 12, Math.min(CW - rCatch.w / 2 - 12, rCatch.x));
+
+      rCatch.timer -= dt;
+      if (rCatch.timer <= 0) {
+        rCatch.timer = 0.78;
+        if (Math.random() < 0.22) {
+          rCatch.items.push({ x: 45 + Math.random() * (CW - 90), y: -24, vy: 135 + Math.random() * 55, bomb: true });
+        } else {
+          const rem = Math.round((rCatch.cfg.target - rCatch.cur) * 100) / 100;
+          const helpful = rCatch.cfg.orbs.filter((o) => o.mol <= rem + 0.01);
+          const pool = helpful.length && Math.random() < 0.8 ? helpful : rCatch.cfg.orbs;
+          const o = pool[Math.floor(Math.random() * pool.length)];
+          rCatch.items.push({ x: 52 + Math.random() * (CW - 104), y: -24, vy: 118 + Math.random() * 52, ...o, bomb: false });
+        }
+      }
+
+      const by = CH - 74;
+      for (let i = rCatch.items.length - 1; i >= 0; i--) {
+        const it = rCatch.items[i];
+        it.y += it.vy * dt;
+        if (it.y + 18 >= by && it.y - 18 <= by + rCatch.h && Math.abs(it.x - rCatch.x) <= rCatch.w * 0.56) {
+          rCatch.items.splice(i, 1);
+          if (it.bomb) {
+            burst(rCatch.x, by, "#fb7185", 22);
+            recordMistake(rCatch.x, by - 20, "-60");
+          } else {
+            rCatch.cur = Math.round((rCatch.cur + it.mol) * 100) / 100;
+            if (rCatch.cur > rCatch.cfg.target + 0.01) {
+              rCatch.over = true;
+              sfx("err");
+              burst(rCatch.x, by, "#fb7185", 16);
+              popup(rCatch.x, by - 24, "DUMP!", "#fb7185");
+              updateCatchPill();
+            } else {
+              sfx("glug");
+              burst(rCatch.x, by, rCatch.cfg.col, 14);
+              popup(rCatch.x, by - 24, `+${it.mol} mol`, "#34d399");
+              updateCatchPill();
+              if (Math.abs(rCatch.cur - rCatch.cfg.target) < 0.01) {
+                burst(rCatch.x, by - 10, "#fbbf24", 36);
+                completeRound(`${rCatch.cfg.target.toFixed(1)} mol ✨`);
+                return;
+              }
+            }
+          }
+          continue;
+        }
+        if (it.y > CH + 35) rCatch.items.splice(i, 1);
+      }
+    }
+
+    function drawCatch() {
+      for (const it of rCatch.items) {
+        ctx.save(); ctx.translate(it.x, it.y);
+        if (it.bomb) {
+          ctx.fillStyle = "#f43f5e"; ctx.shadowColor = "#f43f5e"; ctx.shadowBlur = 14;
+          ctx.beginPath();
+          for (let k = 0; k < 12; k++) {
+            const r = k % 2 === 0 ? 20 : 12, a = (k * Math.PI) / 6;
+            if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
+          ctx.fillStyle = "#fff"; ctx.font = "bold 13px Fredoka"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText("✕", 0, 1);
+        } else {
+          const col = it.kind === "mass" ? "#fbbf24" : it.kind === "gas" ? "#22d3ee" : "#e879f9";
+          ctx.fillStyle = "rgba(8,20,42,0.88)"; ctx.strokeStyle = col; ctx.lineWidth = 2.5;
+          ctx.shadowColor = col; ctx.shadowBlur = 12;
+          rr(ctx, -46, -17, 92, 34, 17); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+          ctx.fillStyle = "#fff"; ctx.font = "bold 12px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(it.lbl, 0, 1);
+        }
+        ctx.restore();
+      }
+      const by = CH - 74, x0 = rCatch.x - rCatch.w / 2;
+      const ratio = Math.min(1, rCatch.cur / rCatch.cfg.target);
+      if (ratio > 0) {
+        const lh = (rCatch.h - 8) * ratio, lt = by + rCatch.h - 4 - lh;
+        ctx.save(); rr(ctx, x0 + 4, by + 4, rCatch.w - 8, rCatch.h - 8, 10); ctx.clip();
+        ctx.fillStyle = rCatch.over ? "#fb7185" : rCatch.cfg.col; ctx.globalAlpha = 0.82;
+        ctx.beginPath(); ctx.moveTo(x0, by + rCatch.h);
+        for (let px = 0; px <= rCatch.w; px += 8) ctx.lineTo(x0 + px, lt + Math.sin(px * 0.09 + rCatch.wave) * 3.5);
+        ctx.lineTo(x0 + rCatch.w, by + rCatch.h); ctx.closePath(); ctx.fill(); ctx.restore();
+      }
+      ctx.fillStyle = "rgba(34,211,238,0.35)";
+      ctx.beginPath(); ctx.ellipse(rCatch.x, by + rCatch.h + 8, 38, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = rCatch.over ? "#fb7185" : "#e0f2fe"; ctx.lineWidth = 3;
+      rr(ctx, x0, by, rCatch.w, rCatch.h, 12); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 13px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText(rCatch.cur.toFixed(2), rCatch.x, by + rCatch.h / 2 + 4);
+    }
+
+    // ==================== 8. ROUND 3: HOLOGRAPHIC MOLECULE CLONER ====================
+    const FORGE_POOL = [
+      { emp: "CH", empM: 13, n: 6, atoms: [["C", 1], ["H", 1]] },
+      { emp: "CH", empM: 13, n: 2, atoms: [["C", 1], ["H", 1]] },
+      { emp: "CH₂O", empM: 30, n: 2, atoms: [["C", 1], ["H", 2], ["O", 1]] },
+      { emp: "CH₂O", empM: 30, n: 3, atoms: [["C", 1], ["H", 2], ["O", 1]] },
+      { emp: "CH₂O", empM: 30, n: 4, atoms: [["C", 1], ["H", 2], ["O", 1]] },
+      { emp: "CH₂O", empM: 30, n: 6, atoms: [["C", 1], ["H", 2], ["O", 1]] },
+      { emp: "CH₂", empM: 14, n: 2, atoms: [["C", 1], ["H", 2]] },
+      { emp: "CH₂", empM: 14, n: 3, atoms: [["C", 1], ["H", 2]] },
+      { emp: "CH₂", empM: 14, n: 4, atoms: [["C", 1], ["H", 2]] },
+      { emp: "CH₂", empM: 14, n: 5, atoms: [["C", 1], ["H", 2]] },
+      { emp: "NO₂", empM: 46, n: 2, atoms: [["N", 1], ["O", 2]] },
+      { emp: "NH₂", empM: 16, n: 2, atoms: [["N", 1], ["H", 2]] },
+      { emp: "SO₃", empM: 80, n: 2, atoms: [["S", 1], ["O", 3]] },
+      { emp: "HO", empM: 17, n: 2, atoms: [["H", 1], ["O", 1]] }
+    ];
+    const rForge = { cfg: null, curN: 1, ang: 0, needle: -0.6 };
+
+    function scaledFormula(atoms, n) {
+      return atoms.map(([s, c]) => s + (c * n > 1 ? subNum(c * n) : "")).join("");
+    }
+
+    function initForge() {
+      rForge.cfg = pickFresh(FORGE_POOL, (x) => `R3:${x.emp}x${x.n}`);
+      rForge.curN = 1;
+      const targetM = rForge.cfg.empM * rForge.cfg.n;
+      setTarget(`MAKE ${targetM} u`, `${rForge.cfg.emp} • ${rForge.cfg.empM} u`);
+      updateForgePill();
+
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="f-sub" type="button" class="neon-btn w-12 h-11 rounded-xl frosted-soft text-rose-300 font-mono font-extrabold text-xl">−</button>
+            <span id="f-n" class="px-3.5 py-2 rounded-xl bg-slate-950/80 border border-cyan-400/40 font-mono font-extrabold text-cyan-300 text-base">n = 1</span>
+            <button id="f-add" type="button" class="neon-btn w-12 h-11 rounded-xl frosted-soft text-cyan-300 font-mono font-extrabold text-xl">+</button>
+          </div>
+          <button id="f-go" type="button" class="neon-btn px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            💎 FORGE
+          </button>
+        </div>
+      `;
+      document.getElementById("f-sub").addEventListener("click", () => { rForge.curN = Math.max(1, rForge.curN - 1); sfx("pop", 0.9); updateForgePill(); });
+      document.getElementById("f-add").addEventListener("click", () => { rForge.curN = Math.min(6, rForge.curN + 1); sfx("pop", 1.15); updateForgePill(); });
+      document.getElementById("f-go").addEventListener("click", () => {
+        if (rForge.curN === rForge.cfg.n) {
+          burst(CW / 2, CH / 2, "#34d399", 36);
+          completeRound(`${scaledFormula(rForge.cfg.atoms, rForge.curN)} ✨`);
+        } else {
+          recordMistake(CW / 2, CH / 2, rForge.curN < rForge.cfg.n ? "LIGHT" : "HEAVY");
+        }
+      });
+    }
+
+    function updateForgePill() {
+      document.getElementById("live-pill").textContent = scaledFormula(rForge.cfg.atoms, rForge.curN);
+      const fn = document.getElementById("f-n");
+      if (fn) fn.textContent = `n = ${rForge.curN}`;
+    }
+
+    function drawForge(dt) {
+      rForge.ang += dt * 1.25;
+      const cx = CW / 2, cy = CH * 0.42, rad = Math.min(CW, CH) * 0.22;
+
+      ctx.strokeStyle = "rgba(34,211,238,0.28)"; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(cx, cy, rad + 24, 0, Math.PI * 2); ctx.stroke();
+
+      for (let i = 0; i < rForge.curN; i++) {
+        const a = rForge.ang + (i * Math.PI * 2) / rForge.curN;
+        const d = rForge.curN === 1 ? 0 : rad * 0.85;
+        const mx = cx + Math.cos(a) * d, my = cy + Math.sin(a) * d;
+        ctx.fillStyle = "rgba(15,37,71,0.92)"; ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(mx, my, 24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 12px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(rForge.cfg.emp, mx, my);
+      }
+
+      // Analog Mass Balance Gauge
+      const gx = cx, gy = CH - 24, gr = 54;
+      const diff = Math.max(-1, Math.min(1, (rForge.curN - rForge.cfg.n) / 3));
+      rForge.needle += (diff - rForge.needle) * Math.min(1, dt * 8);
+
+      ctx.strokeStyle = "rgba(148,163,184,0.35)"; ctx.lineWidth = 8; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.arc(gx, gy, gr, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+      ctx.strokeStyle = "#34d399"; ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.arc(gx, gy, gr, Math.PI * 1.44, Math.PI * 1.56); ctx.stroke();
+
+      const na = -Math.PI / 2 + rForge.needle * 0.95;
+      ctx.strokeStyle = Math.abs(rForge.needle) < 0.08 ? "#34d399" : "#fbbf24"; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(na) * (gr - 6), gy + Math.sin(na) * (gr - 6)); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(gx, gy, 5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // ==================== 9. ROUND 4: CRYO-SCANNER (MASS %) ====================
+    const PCT_POOL = [
+      { f: "CH₄", el: "C", pct: 75, ref: "C=12 H=1" },
+      { f: "CH₄", el: "H", pct: 25, ref: "C=12 H=1" },
+      { f: "CaCO₃", el: "Ca", pct: 40, ref: "Ca=40 C=12 O=16" },
+      { f: "CaCO₃", el: "O", pct: 48, ref: "Ca=40 C=12 O=16" },
+      { f: "SO₂", el: "S", pct: 50, ref: "S=32 O=16" },
+      { f: "SO₃", el: "O", pct: 60, ref: "S=32 O=16" },
+      { f: "MgO", el: "Mg", pct: 60, ref: "Mg=24 O=16" },
+      { f: "C₂H₆", el: "C", pct: 80, ref: "C=12 H=1" },
+      { f: "NaOH", el: "O", pct: 40, ref: "Na=23 O=16 H=1" },
+      { f: "CO₂", el: "C", pct: 27.3, ref: "C=12 O=16" },
+      { f: "CO₂", el: "O", pct: 72.7, ref: "C=12 O=16" },
+      { f: "H₂O", el: "O", pct: 88.9, ref: "H=1 O=16" },
+      { f: "NH₃", el: "N", pct: 82.4, ref: "N=14 H=1" },
+      { f: "C₂H₆O", el: "C", pct: 52.2, ref: "C=12 H=1 O=16" }
+    ];
+    const rPct = { cfg: null, val: 50, ang: 0, laser: 0 };
+
+    function initPct() {
+      rPct.cfg = pickFresh(PCT_POOL, (x) => `R4:${x.f}:${x.el}`);
+      rPct.val = 50; rPct.laser = 0;
+      setTarget(`GET % ${rPct.cfg.el}`, `${rPct.cfg.f} • ${rPct.cfg.ref}`);
+      document.getElementById("live-pill").textContent = `50%`;
+
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center gap-2.5">
+          <button id="p-dec" type="button" class="neon-btn w-10 h-10 rounded-xl frosted-soft text-cyan-200 font-mono font-bold">−</button>
+          <input id="p-slider" type="range" min="0" max="100" step="1" value="50" class="neon-range flex-1" />
+          <button id="p-inc" type="button" class="neon-btn w-10 h-10 rounded-xl frosted-soft text-cyan-200 font-mono font-bold">+</button>
+          <button id="p-scan" type="button" class="neon-btn px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-fuchsia-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            📡 SCAN
+          </button>
+        </div>
+      `;
+      const sl = document.getElementById("p-slider");
+      const setV = (v) => {
+        rPct.val = Math.max(0, Math.min(100, v));
+        sl.value = rPct.val;
+        document.getElementById("live-pill").textContent = `${rPct.val}%`;
+      };
+      sl.addEventListener("input", () => setV(parseInt(sl.value, 10)));
+      document.getElementById("p-dec").addEventListener("click", () => { setV(rPct.val - 1); sfx("pop", 0.9); });
+      document.getElementById("p-inc").addEventListener("click", () => { setV(rPct.val + 1); sfx("pop", 1.1); });
+      document.getElementById("p-scan").addEventListener("click", () => {
+        rPct.laser = 1;
+        if (Math.abs(rPct.val - rPct.cfg.pct) <= 1.5) {
+          burst(CW / 2, CH / 2, "#22d3ee", 36);
+          completeRound(`${Math.round(rPct.cfg.pct)}% ✨`);
+        } else {
+          recordMistake(CW / 2, CH / 2, rPct.val < rPct.cfg.pct ? "LOW" : "HIGH");
+        }
+      });
+    }
+
+    function drawPct(dt) {
+      rPct.ang += dt * 1.1;
+      if (rPct.laser > 0) rPct.laser = Math.max(0, rPct.laser - dt * 2.5);
+      const cx = CW / 2, cy = CH / 2, rad = Math.min(CW, CH) * 0.33;
+
+      ctx.strokeStyle = "rgba(148,163,184,0.2)"; ctx.lineWidth = 18;
+      ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
+
+      const start = -Math.PI / 2, end = start + (rPct.val / 100) * Math.PI * 2;
+      const grad = ctx.createLinearGradient(cx - rad, cy, cx + rad, cy);
+      grad.addColorStop(0, "#22d3ee"); grad.addColorStop(1, "#e879f9");
+      ctx.strokeStyle = grad; ctx.lineWidth = 18; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.arc(cx, cy, rad, start, end); ctx.stroke();
+
+      for (let i = 0; i < 3; i++) {
+        const a = rPct.ang + (i * Math.PI * 2) / 3;
+        ctx.fillStyle = i === 0 ? "#22d3ee" : "#34d399";
+        ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (rad * 0.56), cy + Math.sin(a) * (rad * 0.22), 5, 0, Math.PI * 2); ctx.fill();
+      }
+
+      if (rPct.laser > 0) {
+        ctx.strokeStyle = `rgba(34,211,238,${rPct.laser})`; ctx.lineWidth = 4;
+        const ly = cy - rad + (1 - rPct.laser) * rad * 2;
+        ctx.beginPath(); ctx.moveTo(cx - rad, ly); ctx.lineTo(cx + rad, ly); ctx.stroke();
+      }
+
+      ctx.fillStyle = "#fff"; ctx.font = "bold 28px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(rPct.cfg.f, cx, cy - 12);
+      ctx.fillStyle = "#22d3ee"; ctx.font = "bold 20px JetBrains Mono";
+      ctx.fillText(`${rPct.cfg.el}: ${rPct.val}%`, cx, cy + 20);
+    }
+
+    // ==================== 10. ROUND 5: ALCHEMY FLASK BREWER (M OR m) ====================
+    const SOLUTES = [
+      { f: "NaOH", M: 40 }, { f: "NaCl", M: 58.5 }, { f: "Urea", M: 60 },
+      { f: "Glucose", M: 180 }, { f: "H₂SO₄", M: 98 }, { f: "Na₂CO₃", M: 106 }
+    ];
+    const BREW_TARGETS = [0.2, 0.4, 0.5, 0.8, 1.0, 1.2, 1.5, 2.0];
+    const rBrew = { mode: "M", sol: null, target: 1.0, scoops: 0, amountIdx: 1, amounts: [0.25, 0.5, 1.0], wave: 0 };
+
+    function initBrew() {
+      rBrew.mode = Math.random() < 0.5 ? "M" : "m";
+      rBrew.sol = pickFresh(SOLUTES, (x) => `R5:${rBrew.mode}:${x.f}`);
+      rBrew.target = BREW_TARGETS[Math.floor(Math.random() * BREW_TARGETS.length)];
+      rBrew.scoops = 0; rBrew.amountIdx = 1;
+
+      const scoopG = Number((rBrew.sol.M * 0.1).toFixed(2));
+      const unitSm = rBrew.mode === "M" ? "L" : "kg";
+      setTarget(`BREW ${rBrew.target.toFixed(1)} ${rBrew.mode}`, `${rBrew.sol.f} • ${rBrew.sol.M} g/mol`);
+      updateBrewPill();
+
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="b-sub" type="button" class="neon-btn px-3 py-2 rounded-xl frosted-soft text-rose-300 font-mono font-bold text-xs">−${scoopG}g</button>
+            <button id="b-add" type="button" class="neon-btn px-3.5 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 font-mono font-bold text-xs">+${scoopG}g</button>
+            <button id="b-amt" type="button" class="neon-btn px-3.5 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-mono font-bold text-xs">💧 0.5 ${unitSm}</button>
+          </div>
+          <button id="b-go" type="button" class="neon-btn px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            🧪 SERVE
+          </button>
+        </div>
+      `;
+      document.getElementById("b-sub").addEventListener("click", () => { rBrew.scoops = Math.max(0, rBrew.scoops - 1); sfx("pop", 0.9); updateBrewPill(); });
+      document.getElementById("b-add").addEventListener("click", () => {
+        if (rBrew.scoops < 25) { rBrew.scoops++; sfx("pop", 1.15); burst(CW / 2, CH * 0.42, "#fbbf24", 10); updateBrewPill(); }
+      });
+      document.getElementById("b-amt").addEventListener("click", () => {
+        rBrew.amountIdx = (rBrew.amountIdx + 1) % 3;
+        document.getElementById("b-amt").textContent = `💧 ${rBrew.amounts[rBrew.amountIdx]} ${unitSm}`;
+        sfx("glug"); updateBrewPill();
+      });
+      document.getElementById("b-go").addEventListener("click", () => {
+        const mol = rBrew.scoops * 0.1;
+        const amt = rBrew.amounts[rBrew.amountIdx];
+        const conc = mol / amt;
+        if (rBrew.scoops > 0 && Math.abs(conc - rBrew.target) <= 0.015) {
+          burst(CW / 2, CH / 2, "#34d399", 36);
+          completeRound(`${rBrew.target.toFixed(1)} ${rBrew.mode} ✨`);
+        } else {
+          recordMistake(CW / 2, CH / 2, `${conc.toFixed(2)} ${rBrew.mode}`);
+        }
+      });
+    }
+
+    function updateBrewPill() {
+      const g = Number((rBrew.scoops * rBrew.sol.M * 0.1).toFixed(2));
+      const amt = rBrew.amounts[rBrew.amountIdx];
+      const u = rBrew.mode === "M" ? "L" : "kg";
+      document.getElementById("live-pill").textContent = `${g} g / ${amt} ${u}`;
+    }
+
+    function drawBrew(dt) {
+      rBrew.wave += dt * 4;
+      const cx = CW / 2, bw = 170, bh = 185, bx = cx - bw / 2, by = CH / 2 - bh / 2 - 10;
+      const fill = 0.25 + rBrew.amountIdx * 0.3;
+      const lh = (bh - 10) * fill, lt = by + bh - 5 - lh;
+
+      ctx.save(); rr(ctx, bx + 5, by + 5, bw - 10, bh - 10, 16); ctx.clip();
+      ctx.fillStyle = rBrew.mode === "M" ? "#22d3ee" : "#34d399"; ctx.globalAlpha = 0.78;
+      ctx.beginPath(); ctx.moveTo(bx, by + bh);
+      for (let px = 0; px <= bw; px += 10) ctx.lineTo(bx + px, lt + Math.sin(px * 0.07 + rBrew.wave) * 4);
+      ctx.lineTo(bx + bw, by + bh); ctx.closePath(); ctx.fill(); ctx.restore();
+
+      ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 4; rr(ctx, bx, by, bw, bh, 18); ctx.stroke();
+
+      const g = Number((rBrew.scoops * rBrew.sol.M * 0.1).toFixed(2));
+      const amt = rBrew.amounts[rBrew.amountIdx];
+      const u = rBrew.mode === "M" ? "L" : "kg";
+      ctx.fillStyle = "rgba(15,37,71,0.9)"; rr(ctx, bx - 18, by + bh + 6, bw + 36, 32, 10); ctx.fill();
+      ctx.fillStyle = "#34d399"; ctx.font = "bold 14px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText(`${g} g  |  ${amt} ${u}`, cx, by + bh + 27);
+    }
+
+    // ==================== 11. ROUND 6: BOUNCING GAS DOME (MOLE FRACTION χ) ====================
+    const GAS_LIST = [
+      { f: "N₂", col: "#22d3ee" }, { f: "O₂", col: "#e879f9" }, { f: "H₂", col: "#34d399" },
+      { f: "He", col: "#fbbf24" }, { f: "Ar", col: "#38bdf8" }, { f: "CO₂", col: "#f472b6" }
+    ];
+    const rGas = { gA: null, gB: null, nA: 1, nB: 1, target: 0.4, balls: [] };
+
+    function initGas() {
+      const fracs = [0.2, 0.25, 0.4, 0.5, 0.6, 0.75, 0.8];
+      const target = pickFresh(fracs, (x) => `R6:${x}`);
+      const shuffled = [...GAS_LIST].sort(() => Math.random() - 0.5);
+      rGas.gA = { f: shuffled[0].f, col: "#22d3ee" };
+      rGas.gB = { f: shuffled[1].f, col: "#e879f9" };
+      rGas.nA = 1; rGas.nB = 1; rGas.target = target;
+      rGas.balls = [];
+      pushGasSpheres("A"); pushGasSpheres("B");
+
+      setTarget(`SET χ = ${target.toFixed(2)}`, `${rGas.gA.f} / (${rGas.gA.f} + ${rGas.gB.f})`);
+      updateGasPill();
+
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="ga-sub" type="button" class="neon-btn px-3 py-2 rounded-xl frosted-soft text-cyan-200 font-mono font-bold text-xs">−${rGas.gA.f}</button>
+            <button id="ga-add" type="button" class="neon-btn px-3 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-mono font-bold text-xs">+${rGas.gA.f}</button>
+            <button id="gb-sub" type="button" class="neon-btn px-3 py-2 rounded-xl frosted-soft text-fuchsia-200 font-mono font-bold text-xs">−${rGas.gB.f}</button>
+            <button id="gb-add" type="button" class="neon-btn px-3 py-2 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/50 text-fuchsia-200 font-mono font-bold text-xs">+${rGas.gB.f}</button>
+          </div>
+          <button id="g-seal" type="button" class="neon-btn px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            🔒 SEAL
+          </button>
+        </div>
+      `;
+      const modGas = (kind, delta) => {
+        if (kind === "A") {
+          const next = rGas.nA + delta;
+          if (next < 1 || next > 9) return;
+          rGas.nA = next;
+          if (delta > 0) pushGasSpheres("A"); else popGasSpheres("A");
+        } else {
+          const next = rGas.nB + delta;
+          if (next < 1 || next > 9) return;
+          rGas.nB = next;
+          if (delta > 0) pushGasSpheres("B"); else popGasSpheres("B");
+        }
+        sfx("pop", delta > 0 ? 1.15 : 0.9);
+        updateGasPill();
+      };
+      document.getElementById("ga-sub").addEventListener("click", () => modGas("A", -1));
+      document.getElementById("ga-add").addEventListener("click", () => modGas("A", 1));
+      document.getElementById("gb-sub").addEventListener("click", () => modGas("B", -1));
+      document.getElementById("gb-add").addEventListener("click", () => modGas("B", 1));
+      document.getElementById("g-seal").addEventListener("click", () => {
+        const curX = rGas.nA / (rGas.nA + rGas.nB);
+        if (Math.abs(curX - rGas.target) < 0.005) {
+          burst(CW / 2, CH / 2, "#34d399", 36);
+          completeRound(`χ = ${rGas.target.toFixed(2)} ✨`);
+        } else {
+          recordMistake(CW / 2, CH / 2, `χ = ${curX.toFixed(2)}`);
+        }
+      });
+    }
+
+    function pushGasSpheres(kind) {
+      const col = kind === "A" ? rGas.gA.col : rGas.gB.col;
+      for (let i = 0; i < 3; i++) {
+        rGas.balls.push({
+          kind, col,
+          x: CW / 2 + (Math.random() - 0.5) * 40,
+          y: CH / 2 + (Math.random() - 0.5) * 40,
+          vx: (Math.random() - 0.5) * 165, vy: (Math.random() - 0.5) * 165
+        });
+      }
+    }
+    function popGasSpheres(kind) {
+      for (let k = 0; k < 3; k++) {
+        const idx = rGas.balls.findIndex((b) => b.kind === kind);
+        if (idx >= 0) rGas.balls.splice(idx, 1);
+      }
+    }
+    function updateGasPill() {
+      document.getElementById("live-pill").textContent = `${rGas.nA} ${rGas.gA.f} • ${rGas.nB} ${rGas.gB.f}`;
+    }
+
+    function drawGas(dt) {
+      const cx = CW / 2, cy = CH / 2, rad = Math.min(CW, CH) * 0.36;
+      ctx.fillStyle = "rgba(8,20,42,0.75)"; ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      for (const b of rGas.balls) {
+        b.x += b.vx * dt; b.y += b.vy * dt;
+        const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy);
+        if (d > rad - 9) {
+          const nx = dx / d, ny = dy / d;
+          b.x = cx + nx * (rad - 10); b.y = cy + ny * (rad - 10);
+          const dot = b.vx * nx + b.vy * ny;
+          b.vx -= 2 * dot * nx; b.vy -= 2 * dot * ny;
+        }
+        ctx.fillStyle = b.col;
+        ctx.beginPath(); ctx.arc(b.x, b.y, 7.5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // ==================== 12. ROUND 7: COLOR DILUTION LAB (M₁V₁ = M₂V₂) ====================
+    const rDil = { cfg: null, curV: 100, wave: 0 };
+
+    function initDil() {
+      const valid = [];
+      const V1s = [50, 100, 150, 200, 250];
+      const M1s = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0];
+      const cleanM2 = [0.2, 0.25, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0];
+      for (const V1 of V1s) {
+        for (const M1 of M1s) {
+          for (let V2 = V1 + 100; V2 <= 1000; V2 += 50) {
+            const M2 = (M1 * V1) / V2;
+            const match = cleanM2.find((c) => Math.abs(c - M2) < 0.001);
+            if (match && match < M1) valid.push({ M1, V1, M2: match, V2 });
+          }
+        }
+      }
+      const sol = ["HCl", "NaOH", "HNO₃", "NaCl"][Math.floor(Math.random() * 4)];
+      const pick = pickFresh(valid, (x) => `R7:${x.M1}:${x.V1}:${x.V2}`);
+      rDil.cfg = { ...pick, sol };
+      rDil.curV = pick.V1;
+
+      setTarget(`DILUTE → ${pick.M2} M`, `${sol} • ${pick.M1}M × ${pick.V1}mL`);
+      document.getElementById("live-pill").textContent = `V = ${rDil.curV} mL`;
+
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center gap-2">
+          <button id="d-sub" type="button" class="neon-btn px-3 py-2 rounded-xl frosted-soft text-rose-300 font-mono font-bold text-xs">−50</button>
+          <input id="d-slider" type="range" min="${pick.V1}" max="1000" step="50" value="${pick.V1}" class="neon-range flex-1" />
+          <button id="d-add" type="button" class="neon-btn px-3 py-2 rounded-xl frosted-soft text-cyan-200 font-mono font-bold text-xs">+50</button>
+          <button id="d-lock" type="button" class="neon-btn px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            🔒 LOCK
+          </button>
+        </div>
+      `;
+      const sl = document.getElementById("d-slider");
+      const setV = (v) => {
+        rDil.curV = Math.max(pick.V1, Math.min(1000, v));
+        sl.value = rDil.curV;
+        document.getElementById("live-pill").textContent = `V = ${rDil.curV} mL`;
+      };
+      sl.addEventListener("input", () => setV(parseInt(sl.value, 10)));
+      document.getElementById("d-sub").addEventListener("click", () => { setV(rDil.curV - 50); sfx("glug"); });
+      document.getElementById("d-add").addEventListener("click", () => { setV(rDil.curV + 50); sfx("glug"); });
+      document.getElementById("d-lock").addEventListener("click", () => {
+        if (rDil.curV === pick.V2) {
+          burst(CW / 2, CH / 2, "#e879f9", 36);
+          completeRound(`${pick.V2} mL ✨`);
+        } else {
+          const curM = (pick.M1 * pick.V1) / rDil.curV;
+          recordMistake(CW / 2, CH / 2, `${curM.toFixed(2)} M`);
+        }
+      });
+    }
+
+    function drawDil(dt) {
+      rDil.wave += dt * 4.5;
+      const bw = 132, bh = 200, bx = CW * 0.36 - bw / 2, by = CH / 2 - bh / 2;
+      const fill = Math.min(1, rDil.curV / 1000);
+      const lh = (bh - 10) * fill, lt = by + bh - 5 - lh;
+      const alpha = Math.max(0.18, Math.min(0.95, (rDil.cfg.V1 / rDil.curV) * 1.15));
+
+      ctx.save(); rr(ctx, bx + 4, by + 4, bw - 8, bh - 8, 12); ctx.clip();
+      ctx.fillStyle = `rgba(232,121,249,${alpha})`;
+      ctx.beginPath(); ctx.moveTo(bx, by + bh);
+      for (let px = 0; px <= bw; px += 10) ctx.lineTo(bx + px, lt + Math.sin(px * 0.08 + rDil.wave) * 3.5);
+      ctx.lineTo(bx + bw, by + bh); ctx.closePath(); ctx.fill(); ctx.restore();
+      ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 3.5; rr(ctx, bx, by, bw, bh, 14); ctx.stroke();
+
+      ctx.fillStyle = "#fff"; ctx.font = "bold 14px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText(`${rDil.curV} mL`, bx + bw / 2, by + bh + 22);
+
+      // Target Color Swatch
+      const tx = CW * 0.68 - 46, ty = CH / 2 - 55;
+      const tAlpha = Math.max(0.18, Math.min(0.95, (rDil.cfg.V1 / rDil.cfg.V2) * 1.15));
+      ctx.fillStyle = `rgba(232,121,249,${tAlpha})`; rr(ctx, tx + 4, ty + 35, 84, 72, 10); ctx.fill();
+      ctx.strokeStyle = "#34d399"; ctx.lineWidth = 3; rr(ctx, tx, ty, 92, 110, 14); ctx.stroke();
+      ctx.fillStyle = "#34d399"; ctx.font = "bold 14px JetBrains Mono";
+      ctx.fillText(`${rDil.cfg.M2} M`, tx + 46, ty + 132);
+    }
+
+    // ==================== 13. ROUND 8: TWIN-TANK VORTEX MIXER (M_final) ====================
+    const rMix = { cfg: null, v2: 100, ang: 0 };
+
+    function initMix() {
+      const valid = [];
+      const V1s = [100, 200, 300];
+      const V2s = [100, 200, 300, 400];
+      const mols = [1.0, 2.0, 3.0, 4.0];
+      for (const V1 of V1s) {
+        for (const V2 of V2s) {
+          for (const M1 of mols) {
+            for (const M2 of mols) {
+              if (M1 === M2) continue;
+              const Mf = (M1 * V1 + M2 * V2) / (V1 + V2);
+              const r1 = Math.round(Mf * 10) / 10;
+              if (Math.abs(Mf - r1) < 0.001) valid.push({ M1, V1, M2, reqV2: V2, target: r1 });
+            }
+          }
+        }
+      }
+      const sol = ["NaOH", "HCl", "NaCl", "KOH"][Math.floor(Math.random() * 4)];
+      rMix.cfg = { ...pickFresh(valid, (x) => `R8:${x.M1}:${x.V1}:${x.M2}:${x.reqV2}`), sol };
+      rMix.v2 = 100;
+
+      setTarget(`MIX → ${rMix.cfg.target.toFixed(1)} M`, `${rMix.cfg.M1}M(${rMix.cfg.V1}mL) + ${rMix.cfg.M2}M(V₂)`);
+      document.getElementById("live-pill").textContent = `V₂ = 100 mL`;
+
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center gap-2.5">
+          <button id="m-dec" type="button" class="neon-btn px-3 py-2 rounded-xl frosted-soft text-cyan-200 font-mono font-bold text-xs">−50</button>
+          <input id="m-slider" type="range" min="50" max="500" step="50" value="100" class="neon-range flex-1" />
+          <button id="m-inc" type="button" class="neon-btn px-3 py-2 rounded-xl frosted-soft text-cyan-200 font-mono font-bold text-xs">+50</button>
+          <button id="m-mix" type="button" class="neon-btn px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 via-emerald-400 to-fuchsia-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            🌀 MIX!
+          </button>
+        </div>
+      `;
+      const sl = document.getElementById("m-slider");
+      const setV2 = (v) => {
+        rMix.v2 = Math.max(50, Math.min(500, v));
+        sl.value = rMix.v2;
+        document.getElementById("live-pill").textContent = `V₂ = ${rMix.v2} mL`;
+      };
+      sl.addEventListener("input", () => setV2(parseInt(sl.value, 10)));
+      document.getElementById("m-dec").addEventListener("click", () => { setV2(rMix.v2 - 50); sfx("pop", 0.9); });
+      document.getElementById("m-inc").addEventListener("click", () => { setV2(rMix.v2 + 50); sfx("pop", 1.1); });
+      document.getElementById("m-mix").addEventListener("click", () => {
+        const curM = (rMix.cfg.M1 * rMix.cfg.V1 + rMix.cfg.M2 * rMix.v2) / (rMix.cfg.V1 + rMix.v2);
+        if (Math.abs(curM - rMix.cfg.target) < 0.01) {
+          burst(CW / 2, CH / 2, "#fbbf24", 45);
+          completeRound(`${rMix.cfg.target.toFixed(1)} M 🎉`);
+        } else {
+          recordMistake(CW / 2, CH / 2, `${curM.toFixed(2)} M`);
+        }
+      });
+    }
+
+    function drawMix(dt) {
+      rMix.ang += dt * 3.8;
+      const cx = CW / 2;
+      ctx.fillStyle = "rgba(34,211,238,0.22)"; ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 2.5;
+      rr(ctx, cx - 175, 18, 132, 50, 12); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 12px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText(`${rMix.cfg.M1}M • ${rMix.cfg.V1}mL`, cx - 109, 47);
+
+      ctx.fillStyle = "rgba(251,113,133,0.22)"; ctx.strokeStyle = "#fb7185";
+      rr(ctx, cx + 43, 18, 132, 50, 12); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(`${rMix.cfg.M2}M • ${rMix.v2}mL`, cx + 109, 47);
+
+      ctx.strokeStyle = "rgba(34,211,238,0.7)"; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(cx - 109, 68); ctx.lineTo(cx - 35, CH * 0.52); ctx.stroke();
+      ctx.strokeStyle = "rgba(251,113,133,0.7)";
+      ctx.beginPath(); ctx.moveTo(cx + 109, 68); ctx.lineTo(cx + 35, CH * 0.52); ctx.stroke();
+
+      const vy = CH * 0.62, vr = 66;
+      ctx.fillStyle = "rgba(15,37,71,0.85)"; ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(cx, vy, vr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      for (let i = 0; i < 3; i++) {
+        const a = rMix.ang + (i * Math.PI * 2) / 3;
+        ctx.strokeStyle = i % 2 === 0 ? "#22d3ee" : "#e879f9"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(cx, vy, vr - 16 - i * 10, a, a + 1.5); ctx.stroke();
+      }
+      ctx.fillStyle = "#fff"; ctx.font = "bold 15px JetBrains Mono";
+      ctx.fillText(`${rMix.cfg.V1 + rMix.v2} mL`, cx, vy + 5);
+    }
+
+    // ==================== 14. ROUND ROUTER & MAIN LOOP ====================
+    function startRound(idx) {
+      G.round = idx;
+      G.roundBase = 500;
+      G.roundElapsed = 0;
+      G.roundStartMs = Date.now();
+      G.particles = [];
+      G.popups = [];
+      buddyLiq.setAttribute("fill", "#22d3ee");
+      updateHUD();
+      resizeGame();
+
+      if (idx === 0) initCatch(false);
+      else if (idx === 1) initCatch(true);
+      else if (idx === 2) initForge();
+      else if (idx === 3) initPct();
+      else if (idx === 4) initBrew();
+      else if (idx === 5) initGas();
+      else if (idx === 6) initDil();
+      else if (idx === 7) initMix();
+    }
+
+    async function endGame() {
+      G.active = false;
+      document.getElementById("screen-game").classList.add("hidden");
+      document.getElementById("screen-victory").classList.remove("hidden");
+      spawnConfetti();
+      sfx("win");
+
+      const acc = G.attempts > 0 ? Math.round((G.hits / G.attempts) * 100) : 100;
+      const wallSec = G.runStartMs ? Math.max(1, Math.round((Date.now() - G.runStartMs) / 1000)) : Math.round(G.totalTime);
+      const totalSec = Math.max(wallSec, Math.round(G.totalTime));
+      G.totalTime = totalSec;
+
+      document.getElementById("vic-seed").textContent = G.runSeed;
+      document.getElementById("vic-name").textContent = G.name;
+      document.getElementById("vic-meta").textContent = G.className;
+      document.getElementById("vic-score").textContent = G.score.toLocaleString();
+      document.getElementById("vic-time").textContent = fmtTimeShort(totalSec);
+      document.getElementById("vic-acc").textContent = `${acc}%`;
+
+      document.getElementById("vic-rounds").innerHTML = G.roundLogs.map((r) => `
+        <div class="frosted-soft rounded-xl py-1.5 px-1 text-center">
+          <div class="text-cyan-300 font-bold">R${r.id}</div>
+          <div class="text-emerald-300 font-extrabold">${r.score}</div>
+          <div class="text-[10px] text-slate-400">${r.time}s</div>
+        </div>
+      `).join("");
+
+      await submitLiveScore({
+        action: "submit",
+        runId: G.runId,
+        startTime: G.runStartMs,
+        name: G.name,
+        className: G.className,
+        class: G.className,
+        cls: G.className,
+        rollNo: G.rollNo, // Sent to teacher backend only; NEVER displayed publicly
+        roll: G.rollNo,
+        score: G.score,
+        totalTimeSec: totalSec,
+        time: totalSec,
+        accuracy: acc,
+        runSeed: G.runSeed,
+        rounds: G.roundLogs
+      });
+    }
+
+    function tick(ts) {
+      const dt = Math.min(0.05, (ts - (G.lastTs || ts)) / 1000);
+      G.lastTs = ts;
+
+      if (G.active) {
+        if (!G.paused) {
+          G.roundElapsed = Math.max(0, (Date.now() - G.roundStartMs) / 1000);
+          document.getElementById("hud-timer").textContent = `⏱ ${fmtTimeShort(G.roundElapsed)}`;
+          document.getElementById("hud-speed").textContent = `⚡ +${currentSpeedBonus()}`;
+          if (G.round <= 1) updateCatch(dt);
+        }
+
+        ctx.clearRect(0, 0, CW, CH);
+        if (G.round <= 1) drawCatch();
+        else if (G.round === 2) drawForge(G.paused ? 0 : dt);
+        else if (G.round === 3) drawPct(G.paused ? 0 : dt);
+        else if (G.round === 4) drawBrew(G.paused ? 0 : dt);
+        else if (G.round === 5) drawGas(G.paused ? 0 : dt);
+        else if (G.round === 6) drawDil(G.paused ? 0 : dt);
+        else if (G.round === 7) drawMix(G.paused ? 0 : dt);
+
+        for (let i = G.particles.length - 1; i >= 0; i--) {
+          const p = G.particles[i];
+          p.x += p.vx; p.y += p.vy; p.vy += 0.14; p.life -= dt * 1.9;
+          if (p.life <= 0) { G.particles.splice(i, 1); continue; }
+          ctx.globalAlpha = p.life; ctx.fillStyle = p.col;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        for (let i = G.popups.length - 1; i >= 0; i--) {
+          const pop = G.popups[i];
+          pop.y -= 42 * dt; pop.life -= dt * 1.2;
+          if (pop.life <= 0) { G.popups.splice(i, 1); continue; }
+          ctx.save(); ctx.globalAlpha = Math.min(1, pop.life);
+          ctx.fillStyle = pop.col; ctx.font = "bold 20px Fredoka"; ctx.textAlign = "center";
+          ctx.fillText(pop.txt, pop.x, pop.y); ctx.restore();
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+
+    // ==================== 15. LIVE BOARD UI & PNG SCORE CARD ====================
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderLB() {
+      const pod = document.getElementById("lb-podium");
+      const tb = document.getElementById("lb-body");
+      if (!tb || !pod) return;
+
+      const baseList = lbFilterMode === "best" ? getBestList(lbRows) : [...lbRows];
+      baseList.sort((a, b) =>
+        lbSort === "time"
+          ? (a.totalTimeSec - b.totalTimeSec) || (b.score - a.score)
+          : (b.score - a.score) || (a.totalTimeSec - b.totalTimeSec)
+      );
+
+      // Top 3 Winter Podium (Order: 2nd, 1st, 3rd)
+      const top3 = [baseList[1], baseList[0], baseList[2]];
+      const meta = [
+        { rank: "2", icon: "🥈", h: "h-20", border: "border-slate-300/50", bg: "from-slate-400/20 to-slate-900/60", txt: "text-slate-200" },
+        { rank: "1", icon: "👑", h: "h-24", border: "border-amber-400/70", bg: "from-amber-400/25 to-slate-900/60", txt: "text-amber-300" },
+        { rank: "3", icon: "🥉", h: "h-16", border: "border-orange-400/50", bg: "from-orange-400/20 to-slate-900/60", txt: "text-orange-300" }
+      ];
+      pod.innerHTML = top3.map((p, idx) => {
+        const m = meta[idx];
+        if (!p) {
+          return `<div class="${m.h} rounded-2xl frosted-soft flex flex-col items-center justify-center opacity-40 font-mono text-xs">${m.icon} —</div>`;
+        }
+        return `
+          <div class="${m.h} rounded-2xl bg-gradient-to-b ${m.bg} border ${m.border} p-2 flex flex-col items-center justify-center text-center shadow-lg">
+            <div class="text-base leading-none">${m.icon}</div>
+            <div class="font-display font-bold text-white text-xs sm:text-sm truncate max-w-full">${esc(p.name)}</div>
+            <div class="font-mono font-extrabold ${m.txt} text-xs">${p.score.toLocaleString()}</div>
+            <div class="font-mono text-[10px] text-slate-400">${fmtTimeShort(p.totalTimeSec)}</div>
+          </div>
+        `;
+      }).join("");
+
+      const q = (document.getElementById("lb-search")?.value || "").trim().toLowerCase();
+      const filtered = q
+        ? baseList.filter((r) => r.name.toLowerCase().includes(q) || r.className.toLowerCase().includes(q))
+        : baseList;
+
+      if (!filtered.length) {
+        tb.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400">—</td></tr>`;
+        return;
+      }
+
+      tb.innerHTML = filtered.map((r, i) => {
+        const isMe = G.name !== "Cadet" &&
+          r.name.toLowerCase() === G.name.toLowerCase() &&
+          r.className.toLowerCase() === G.className.toLowerCase();
+        return `
+          <tr class="${isMe ? "bg-cyan-500/15" : "hover:bg-slate-900/50"}">
+            <td class="py-2 px-1.5 text-amber-300 font-bold">${i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1}</td>
+            <td class="py-2 px-1.5">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-white font-bold">${esc(r.name)}</span>
+                <span class="px-1.5 py-0.5 rounded-md bg-slate-800/90 text-[10px] text-cyan-200">${esc(r.className)}</span>
+                ${isMe ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/30 border border-emerald-400/60 text-[10px] text-emerald-200 font-extrabold">YOU</span>` : ""}
+              </div>
+            </td>
+            <td class="py-2 px-1.5 text-right text-emerald-300 font-extrabold">${r.score.toLocaleString()}</td>
+            <td class="py-2 px-1.5 text-right text-amber-300">${fmtTimeShort(r.totalTimeSec)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function saveCardPNG() {
+      const c = document.getElementById("cert-canvas");
+      const x = c.getContext("2d");
+      const g = x.createLinearGradient(0, 0, 1200, 720);
+      g.addColorStop(0, "#050b1a"); g.addColorStop(0.5, "#0b1d3a"); g.addColorStop(1, "#0d3252");
+      x.fillStyle = g; x.fillRect(0, 0, 1200, 720);
+      x.strokeStyle = "#22d3ee"; x.lineWidth = 8; x.strokeRect(28, 28, 1144, 664);
+
+      x.textAlign = "center";
+      x.fillStyle = "#22d3ee"; x.font = "bold 56px Fredoka, sans-serif";
+      x.fillText("FROSTLAB", 600, 125);
+
+      x.fillStyle = "#fbbf24"; x.font = "bold 32px JetBrains Mono, monospace";
+      x.fillText(`🏆 ${lastRankText}`, 600, 185);
+
+      x.fillStyle = "#ffffff"; x.font = "bold 54px Fredoka, sans-serif";
+      x.fillText(G.name.toUpperCase(), 600, 285);
+
+      x.fillStyle = "#94a3b8"; x.font = "bold 28px JetBrains Mono, monospace";
+      x.fillText(`${G.className}  •  Roll ${G.rollNo}`, 600, 340);
+
+      const acc = G.attempts > 0 ? Math.round((G.hits / G.attempts) * 100) : 100;
+      x.fillStyle = "#34d399"; x.font = "bold 44px JetBrains Mono, monospace";
+      x.fillText(`SCORE: ${G.score.toLocaleString()}   •   ⏱ ${fmtTimeShort(Math.round(G.totalTime))}   •   ${acc}%`, 600, 455);
+
+      x.fillStyle = "#cbd5e1"; x.font = "600 24px JetBrains Mono, monospace";
+      x.fillText(`${G.runSeed}   •   ${new Date().toLocaleDateString()}`, 600, 575);
+
+      const a = document.createElement("a");
+      a.download = `FROSTLAB_${G.name.replace(/[^a-z0-9]/gi, "_")}.png`;
+      a.href = c.toDataURL("image/png");
+      a.click();
+    }
+
+    // ==================== 16. INPUTS & EVENT WIRING ====================
+    window.addEventListener("keydown", (e) => {
+      if (!G.active || G.paused) return;
+      if (G.round <= 1) {
+        if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") rCatch.left = true;
+        if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") rCatch.right = true;
+        if (e.code === "Space") { e.preventDefault(); dumpBeaker(); }
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") rCatch.left = false;
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") rCatch.right = false;
+    });
+
+    let drag = false;
+    const moveBeaker = (cx) => {
+      if (!G.active || G.paused || G.round > 1) return;
+      const r = gCanvas.getBoundingClientRect();
+      rCatch.x = Math.max(rCatch.w / 2 + 12, Math.min(CW - rCatch.w / 2 - 12, cx - r.left));
+    };
+    gCanvas.addEventListener("pointerdown", (e) => { drag = true; moveBeaker(e.clientX); });
+    gCanvas.addEventListener("pointermove", (e) => { if (drag) moveBeaker(e.clientX); });
+    window.addEventListener("pointerup", () => (drag = false));
+
+    function startNewRun() {
+      G.runSeed = makeRunSeed();
+      G.runId = `${G.runSeed}_${Date.now()}`;
+      G.runStartMs = Date.now();
+      G.score = 0; G.totalTime = 0; G.hits = 0; G.attempts = 0; G.roundLogs = [];
+      G.active = true; G.paused = false;
+      pingServerStart(G.runId);
+      document.getElementById("screen-start").classList.add("hidden");
+      document.getElementById("screen-victory").classList.add("hidden");
+      document.getElementById("screen-game").classList.remove("hidden");
+      sfx("pop", 1.2);
+      startRound(0);
+    }
+
+    document.getElementById("start-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      G.name = document.getElementById("input-name").value.trim() || "Cadet";
+      G.className = document.getElementById("input-class").value.trim() || "-";
+      G.rollNo = document.getElementById("input-roll").value.trim() || "-";
+      startNewRun();
+    });
+
+    const openFormulas = () => { G.paused = true; document.getElementById("modal-formulas").classList.remove("hidden"); };
+    const closeFormulas = () => { document.getElementById("modal-formulas").classList.add("hidden"); if (G.active) G.paused = false; };
+    document.getElementById("btn-start-formulas").addEventListener("click", openFormulas);
+    document.getElementById("btn-game-formulas").addEventListener("click", openFormulas);
+    document.getElementById("btn-close-formulas").addEventListener("click", closeFormulas);
+
+    const openLB = () => {
+      if (backendMode === "sheets") fetchSheetsBoard();
+      renderLB();
+      document.getElementById("modal-lb").classList.remove("hidden");
+      clearInterval(lbRefreshTimer);
+      if (backendMode === "sheets") {
+        lbRefreshTimer = setInterval(fetchSheetsBoard, 15000);
+      }
+    };
+    const closeLB = () => {
+      document.getElementById("modal-lb").classList.add("hidden");
+      clearInterval(lbRefreshTimer);
+    };
+
+    document.getElementById("leader-ticker").addEventListener("click", openLB);
+    document.getElementById("btn-start-board").addEventListener("click", openLB);
+    document.getElementById("btn-vic-board").addEventListener("click", openLB);
+    document.getElementById("btn-close-lb").addEventListener("click", closeLB);
+    document.getElementById("btn-lb-refresh").addEventListener("click", () => {
+      sfx("pop", 1.1);
+      if (backendMode === "sheets") fetchSheetsBoard();
+      else renderLB();
+    });
+    document.getElementById("lb-search").addEventListener("input", renderLB);
+
+    const btnBest = document.getElementById("btn-mode-best");
+    const btnAll = document.getElementById("btn-mode-all");
+    btnBest.addEventListener("click", () => {
+      lbFilterMode = "best";
+      btnBest.className = "px-2.5 py-1 rounded-lg bg-cyan-500/30 text-cyan-100 font-mono font-bold text-[11px]";
+      btnAll.className = "px-2.5 py-1 rounded-lg text-slate-400 font-mono font-bold text-[11px]";
+      renderLB();
+    });
+    btnAll.addEventListener("click", () => {
+      lbFilterMode = "all";
+      btnAll.className = "px-2.5 py-1 rounded-lg bg-cyan-500/30 text-cyan-100 font-mono font-bold text-[11px]";
+      btnBest.className = "px-2.5 py-1 rounded-lg text-slate-400 font-mono font-bold text-[11px]";
+      renderLB();
+    });
+
+    const btnSortScore = document.getElementById("btn-sort-score");
+    const btnSortTime = document.getElementById("btn-sort-time");
+    btnSortScore.addEventListener("click", () => {
+      lbSort = "score";
+      btnSortScore.className = "px-2.5 py-1 rounded-lg bg-emerald-500/30 text-emerald-100 font-mono font-bold text-[11px]";
+      btnSortTime.className = "px-2.5 py-1 rounded-lg text-slate-400 font-mono font-bold text-[11px]";
+      renderLB();
+    });
+    btnSortTime.addEventListener("click", () => {
+      lbSort = "time";
+      btnSortTime.className = "px-2.5 py-1 rounded-lg bg-amber-500/30 text-amber-100 font-mono font-bold text-[11px]";
+      btnSortScore.className = "px-2.5 py-1 rounded-lg text-slate-400 font-mono font-bold text-[11px]";
+      renderLB();
+    });
+
+    document.getElementById("btn-mute").addEventListener("click", () => {
+      muted = !muted;
+      document.getElementById("btn-mute").textContent = muted ? "🔇" : "🔊";
+    });
+    document.getElementById("btn-vic-card").addEventListener("click", saveCardPNG);
+    document.getElementById("btn-vic-again").addEventListener("click", startNewRun);
+
+    window.onload = function () {
+      initLiveBackend();
+      requestAnimationFrame(tick);
+    };
+  </script>
+</body>
+</html>
