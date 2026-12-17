@@ -444,7 +444,7 @@
 
   <!-- ==================== GAME ENGINE & DUAL-MODE LIVE LEADERBOARD ==================== -->
   <script type="module">
-    const LIVE_BOARD_URL = "https://script.google.com/macros/s/AKfycbxwvamhQFAa3Avy2fZ621_VsY74rEXA3WuytfbL78ACx3Gcbcok2cjJmbWTqEDhks2Vlw/exec";
+    const LIVE_BOARD_URL = "https://script.google.com/macros/s/AKfycbxOLGJkQmdUJsXoLyB_qB6Ce8v0yiHFJhED5Crp3WFhVNyZO-huK7yBsq0Su1o1DCWSng/exec";
 
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -793,17 +793,36 @@
     // ==================== 5. ANTI-MEMORIZATION PROCEDURAL ENGINE ====================
     let recentKeys = [];
     try {
-      const saved = sessionStorage.getItem("frostlab_recent");
+      const saved = localStorage.getItem("frostlab_seen_v2");
       if (saved) recentKeys = JSON.parse(saved);
     } catch (e) {}
+
+    function studentEntropy() {
+      const str = `${G.name}|${G.rollNo}|${Date.now()}|${Math.random()}`;
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return ((h >>> 0) / 4294967296 + Math.random()) % 1;
+    }
+
+    function shuffleArr(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(studentEntropy() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
 
     function pickFresh(pool, keyFn) {
       const fresh = pool.filter((item) => !recentKeys.includes(keyFn(item)));
       const src = fresh.length ? fresh : pool;
-      const chosen = src[Math.floor(Math.random() * src.length)];
+      const chosen = src[Math.floor(studentEntropy() * src.length)];
       recentKeys.push(keyFn(chosen));
-      if (recentKeys.length > 50) recentKeys.shift();
-      try { sessionStorage.setItem("frostlab_recent", JSON.stringify(recentKeys)); } catch (e) {}
+      if (recentKeys.length > 350) recentKeys.shift();
+      try { localStorage.setItem("frostlab_seen_v2", JSON.stringify(recentKeys)); } catch (e) {}
       return chosen;
     }
 
@@ -836,6 +855,9 @@
       runStartMs: 0,
       roundStartMs: 0,
       round: 0,
+      roundOrder: [0, 1, 2, 3, 4, 5, 6, 7],
+      usedMechs: [],
+      currentMech: "catch",
       score: 0,
       roundBase: 500,
       roundElapsed: 0,
@@ -851,7 +873,7 @@
     };
 
     function currentSpeedBonus() {
-      const grace = G.round <= 1 ? 8 : 5;
+      const grace = G.currentMech === "catch" ? 8 : 5;
       const decayed = Math.round(500 * Math.exp(-Math.max(0, G.roundElapsed - grace) / 38));
       return Math.max(50, decayed);
     }
@@ -959,23 +981,27 @@
 
     // ==================== 7. ROUNDS 1 & 2: HOVER-BEAKER CATCHER ====================
     const R1_GASES = [
-      { f: "CH₄", M: 16 }, { f: "NH₃", M: 17 }, { f: "H₂O", M: 18 }, { f: "N₂", M: 28 },
-      { f: "CO", M: 28 }, { f: "C₂H₆", M: 30 }, { f: "O₂", M: 32 }, { f: "H₂S", M: 34 },
-      { f: "CO₂", M: 44 }, { f: "NO₂", M: 46 }, { f: "SO₂", M: 64 }
+      { f: "H₂", M: 2 }, { f: "He", M: 4 }, { f: "CH₄", M: 16 }, { f: "NH₃", M: 17 },
+      { f: "H₂O", M: 18 }, { f: "Ne", M: 20 }, { f: "N₂", M: 28 }, { f: "CO", M: 28 },
+      { f: "C₂H₄", M: 28 }, { f: "C₂H₆", M: 30 }, { f: "O₂", M: 32 }, { f: "H₂S", M: 34 },
+      { f: "Ar", M: 40 }, { f: "CO₂", M: 44 }, { f: "NO₂", M: 46 }, { f: "SO₂", M: 64 }
     ];
     const R2_SPECIES = [
-      { f: "He", M: 4 }, { f: "C", M: 12 }, { f: "Ne", M: 20 }, { f: "Na", M: 23 },
-      { f: "Mg", M: 24 }, { f: "Al", M: 27 }, { f: "S", M: 32 }, { f: "Ca", M: 40 },
-      { f: "H₂O", M: 18 }, { f: "O₂", M: 32 }, { f: "CO₂", M: 44 }
+      { f: "He", M: 4 }, { f: "Li", M: 7 }, { f: "C", M: 12 }, { f: "N", M: 14 },
+      { f: "O", M: 16 }, { f: "Ne", M: 20 }, { f: "Na", M: 23 }, { f: "Mg", M: 24 },
+      { f: "Al", M: 27 }, { f: "S", M: 32 }, { f: "Ca", M: 40 }, { f: "Fe", M: 56 },
+      { f: "H₂O", M: 18 }, { f: "NH₃", M: 17 }, { f: "O₂", M: 32 }, { f: "CO₂", M: 44 }
     ];
 
     const rCatch = { cfg: null, cur: 0, x: 400, w: 112, h: 58, items: [], timer: 0, wave: 0, left: false, right: false, over: false };
 
     function initCatch(isR2) {
+      G.currentMech = "catch";
       const pool = isR2 ? R2_SPECIES : R1_GASES;
-      const targets = isR2 ? [1.5, 2.0, 2.5, 3.0] : [1.5, 2.0, 2.5, 3.0, 3.5];
-      const sp = pickFresh(pool, (x) => (isR2 ? "R2:" : "R1:") + x.f);
-      const target = targets[Math.floor(Math.random() * targets.length)];
+      const targets = isR2 ? [1.0, 1.5, 2.0, 2.5, 3.0] : [1.0, 1.5, 2.0, 2.5, 3.0, 3.5];
+      const combos = [];
+      for (const sp of pool) for (const t of targets) combos.push({ sp, target: t });
+      const { sp, target } = pickFresh(combos, (c) => (isR2 ? "R2:" : "R1:") + c.sp.f + ":" + c.target);
       const orbs = [
         { lbl: `${sp.M} g`, mol: 1.0, kind: "mass" },
         { lbl: `${sp.M / 2} g`, mol: 0.5, kind: "mass" }
@@ -1020,7 +1046,7 @@
     }
 
     function dumpBeaker() {
-      if (G.round > 1) return;
+      if (G.currentMech !== "catch") return;
       rCatch.cur = 0; rCatch.over = false; sfx("glug"); updateCatchPill();
     }
     function updateCatchPill() {
@@ -1131,20 +1157,27 @@
 
     // ==================== 8. ROUND 3: HOLOGRAPHIC MOLECULE CLONER ====================
     const FORGE_POOL = [
-      { emp: "CH", empM: 13, n: 6, atoms: [["C", 1], ["H", 1]] },
       { emp: "CH", empM: 13, n: 2, atoms: [["C", 1], ["H", 1]] },
+      { emp: "CH", empM: 13, n: 4, atoms: [["C", 1], ["H", 1]] },
+      { emp: "CH", empM: 13, n: 6, atoms: [["C", 1], ["H", 1]] },
       { emp: "CH₂O", empM: 30, n: 2, atoms: [["C", 1], ["H", 2], ["O", 1]] },
       { emp: "CH₂O", empM: 30, n: 3, atoms: [["C", 1], ["H", 2], ["O", 1]] },
       { emp: "CH₂O", empM: 30, n: 4, atoms: [["C", 1], ["H", 2], ["O", 1]] },
+      { emp: "CH₂O", empM: 30, n: 5, atoms: [["C", 1], ["H", 2], ["O", 1]] },
       { emp: "CH₂O", empM: 30, n: 6, atoms: [["C", 1], ["H", 2], ["O", 1]] },
       { emp: "CH₂", empM: 14, n: 2, atoms: [["C", 1], ["H", 2]] },
       { emp: "CH₂", empM: 14, n: 3, atoms: [["C", 1], ["H", 2]] },
       { emp: "CH₂", empM: 14, n: 4, atoms: [["C", 1], ["H", 2]] },
       { emp: "CH₂", empM: 14, n: 5, atoms: [["C", 1], ["H", 2]] },
+      { emp: "CH₂", empM: 14, n: 6, atoms: [["C", 1], ["H", 2]] },
       { emp: "NO₂", empM: 46, n: 2, atoms: [["N", 1], ["O", 2]] },
       { emp: "NH₂", empM: 16, n: 2, atoms: [["N", 1], ["H", 2]] },
       { emp: "SO₃", empM: 80, n: 2, atoms: [["S", 1], ["O", 3]] },
-      { emp: "HO", empM: 17, n: 2, atoms: [["H", 1], ["O", 1]] }
+      { emp: "HO", empM: 17, n: 2, atoms: [["H", 1], ["O", 1]] },
+      { emp: "CH₃", empM: 15, n: 2, atoms: [["C", 1], ["H", 3]] },
+      { emp: "C₂H₅", empM: 29, n: 2, atoms: [["C", 2], ["H", 5]] },
+      { emp: "P₂O₅", empM: 142, n: 2, atoms: [["P", 2], ["O", 5]] },
+      { emp: "BH₃", empM: 14, n: 2, atoms: [["B", 1], ["H", 3]] }
     ];
     const rForge = { cfg: null, curN: 1, ang: 0, needle: -0.6 };
 
@@ -1153,6 +1186,7 @@
     }
 
     function initForge() {
+      G.currentMech = "forge";
       rForge.cfg = pickFresh(FORGE_POOL, (x) => `R3:${x.emp}x${x.n}`);
       rForge.curN = 1;
       const targetM = rForge.cfg.empM * rForge.cfg.n;
@@ -1227,21 +1261,30 @@
       { f: "CH₄", el: "C", pct: 75, ref: "C=12 H=1" },
       { f: "CH₄", el: "H", pct: 25, ref: "C=12 H=1" },
       { f: "CaCO₃", el: "Ca", pct: 40, ref: "Ca=40 C=12 O=16" },
+      { f: "CaCO₃", el: "C", pct: 12, ref: "Ca=40 C=12 O=16" },
       { f: "CaCO₃", el: "O", pct: 48, ref: "Ca=40 C=12 O=16" },
       { f: "SO₂", el: "S", pct: 50, ref: "S=32 O=16" },
+      { f: "SO₃", el: "S", pct: 40, ref: "S=32 O=16" },
       { f: "SO₃", el: "O", pct: 60, ref: "S=32 O=16" },
       { f: "MgO", el: "Mg", pct: 60, ref: "Mg=24 O=16" },
+      { f: "MgO", el: "O", pct: 40, ref: "Mg=24 O=16" },
       { f: "C₂H₆", el: "C", pct: 80, ref: "C=12 H=1" },
+      { f: "C₂H₆", el: "H", pct: 20, ref: "C=12 H=1" },
       { f: "NaOH", el: "O", pct: 40, ref: "Na=23 O=16 H=1" },
+      { f: "NaOH", el: "Na", pct: 57.5, ref: "Na=23 O=16 H=1" },
       { f: "CO₂", el: "C", pct: 27.3, ref: "C=12 O=16" },
       { f: "CO₂", el: "O", pct: 72.7, ref: "C=12 O=16" },
       { f: "H₂O", el: "O", pct: 88.9, ref: "H=1 O=16" },
+      { f: "H₂O", el: "H", pct: 11.1, ref: "H=1 O=16" },
       { f: "NH₃", el: "N", pct: 82.4, ref: "N=14 H=1" },
-      { f: "C₂H₆O", el: "C", pct: 52.2, ref: "C=12 H=1 O=16" }
+      { f: "C₂H₆O", el: "C", pct: 52.2, ref: "C=12 H=1 O=16" },
+      { f: "C₆H₁₂O₆", el: "C", pct: 40, ref: "C=12 H=1 O=16" },
+      { f: "CuO", el: "Cu", pct: 80, ref: "Cu=64 O=16" }
     ];
     const rPct = { cfg: null, val: 50, ang: 0, laser: 0 };
 
     function initPct() {
+      G.currentMech = "pct";
       rPct.cfg = pickFresh(PCT_POOL, (x) => `R4:${x.f}:${x.el}`);
       rPct.val = 50; rPct.laser = 0;
       setTarget(`GET % ${rPct.cfg.el}`, `${rPct.cfg.f} • ${rPct.cfg.ref}`);
@@ -1312,15 +1355,18 @@
     // ==================== 10. ROUND 5: ALCHEMY FLASK BREWER (M OR m) ====================
     const SOLUTES = [
       { f: "NaOH", M: 40 }, { f: "NaCl", M: 58.5 }, { f: "Urea", M: 60 },
-      { f: "Glucose", M: 180 }, { f: "H₂SO₄", M: 98 }, { f: "Na₂CO₃", M: 106 }
+      { f: "Glucose", M: 180 }, { f: "H₂SO₄", M: 98 }, { f: "Na₂CO₃", M: 106 },
+      { f: "KOH", M: 56 }, { f: "HCl", M: 36.5 }, { f: "KCl", M: 74.5 }, { f: "CaCl₂", M: 111 }
     ];
     const BREW_TARGETS = [0.2, 0.4, 0.5, 0.8, 1.0, 1.2, 1.5, 2.0];
     const rBrew = { mode: "M", sol: null, target: 1.0, scoops: 0, amountIdx: 1, amounts: [0.25, 0.5, 1.0], wave: 0 };
 
     function initBrew() {
-      rBrew.mode = Math.random() < 0.5 ? "M" : "m";
-      rBrew.sol = pickFresh(SOLUTES, (x) => `R5:${rBrew.mode}:${x.f}`);
-      rBrew.target = BREW_TARGETS[Math.floor(Math.random() * BREW_TARGETS.length)];
+      G.currentMech = "brew";
+      const bCombos = [];
+      for (const m of ["M", "m"]) for (const s of SOLUTES) for (const t of BREW_TARGETS) bCombos.push({ mode: m, sol: s, target: t });
+      const bPick = pickFresh(bCombos, (x) => `R5:${x.mode}:${x.sol.f}:${x.target}`);
+      rBrew.mode = bPick.mode; rBrew.sol = bPick.sol; rBrew.target = bPick.target;
       rBrew.scoops = 0; rBrew.amountIdx = 1;
 
       const scoopG = Number((rBrew.sol.M * 0.1).toFixed(2));
@@ -1399,6 +1445,7 @@
     const rGas = { gA: null, gB: null, nA: 1, nB: 1, target: 0.4, balls: [] };
 
     function initGas() {
+      G.currentMech = "gas";
       const fracs = [0.2, 0.25, 0.4, 0.5, 0.6, 0.75, 0.8];
       const target = pickFresh(fracs, (x) => `R6:${x}`);
       const shuffled = [...GAS_LIST].sort(() => Math.random() - 0.5);
@@ -1498,6 +1545,7 @@
     const rDil = { cfg: null, curV: 100, wave: 0 };
 
     function initDil() {
+      G.currentMech = "dil";
       const valid = [];
       const V1s = [50, 100, 150, 200, 250];
       const M1s = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0];
@@ -1579,6 +1627,7 @@
     const rMix = { cfg: null, v2: 100, ang: 0 };
 
     function initMix() {
+      G.currentMech = "mix";
       const valid = [];
       const V1s = [100, 200, 300];
       const V2s = [100, 200, 300, 400];
@@ -1663,6 +1712,827 @@
       ctx.fillText(`${rMix.cfg.V1 + rMix.v2} mL`, cx, vy + 5);
     }
 
+    // ==================== 13B. NEW MECHANIC A: ORBITAL TARGET BLAST ====================
+    const rBlast = { orbs: [], laser: null, targetLbl: "", answerIdx: 0 };
+
+    function launchBlast(mainText, refText, options, correctIdx, winLabel) {
+      G.currentMech = "blast";
+      rBlast.laser = null;
+      rBlast.targetLbl = winLabel;
+      const cols = ["#22d3ee", "#34d399", "#e879f9", "#fbbf24"];
+      const order = shuffleArr([0, 1, 2, 3]);
+      rBlast.orbs = order.map((origIdx, i) => {
+        const ang = (i * Math.PI) / 2 + 0.4;
+        const rad = Math.min(CW, CH) * 0.24;
+        return {
+          lbl: options[origIdx],
+          correct: origIdx === correctIdx,
+          col: cols[i % cols.length],
+          x: CW / 2 + Math.cos(ang) * rad,
+          y: CH * 0.46 + Math.sin(ang) * (rad * 0.7),
+          vx: (studentEntropy() - 0.5) * 140 || 65,
+          vy: (studentEntropy() - 0.5) * 120 || -55,
+          r: 42
+        };
+      });
+      setTarget(mainText, refText);
+      document.getElementById("live-pill").textContent = "🎯 ZAP EXACT ORB";
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-center py-1 font-mono font-bold text-xs sm:text-sm text-cyan-200">
+          🎯 CLICK OR TAP THE EXACT FLOATING ORB TO FIRE LASER
+        </div>
+      `;
+    }
+
+    function initBlastParticles() {
+      const sp = pickFresh(R2_SPECIES, (x) => `B_PART:${x.f}`);
+      const mols = [0.25, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
+      const n = mols[Math.floor(studentEntropy() * mols.length)];
+      const massG = Number((sp.M * n).toFixed(2));
+      const exactP = Number((n * 6.022).toFixed(2));
+      const d1 = Number(((n + 0.5) * 6.022).toFixed(2));
+      const d2 = Number((Math.max(0.25, n * 0.5) * 6.022).toFixed(2));
+      const d3 = Number(((n * 2) * 6.022).toFixed(2));
+      const opts = [
+        `${exactP}×10²³`,
+        `${d1 === exactP ? Number((exactP + 3.01).toFixed(2)) : d1}×10²³`,
+        `${d2 === exactP ? Number((exactP + 1.51).toFixed(2)) : d2}×10²³`,
+        `${d3 === exactP ? Number((exactP + 6.02).toFixed(2)) : d3}×10²³`
+      ];
+      launchBlast(`ZAP PARTICLES IN ${massG} g`, `${sp.f} • ${sp.M} g/mol`, opts, 0, `${opts[0]} ✨`);
+    }
+
+    function initBlastMix() {
+      const valid = [];
+      const V1s = [100, 200, 300], V2s = [100, 200, 300, 400], mols = [1.0, 2.0, 3.0, 4.0];
+      for (const V1 of V1s) for (const V2 of V2s) for (const M1 of mols) for (const M2 of mols) {
+        if (M1 === M2) continue;
+        const Mf = (M1 * V1 + M2 * V2) / (V1 + V2);
+        const r1 = Math.round(Mf * 10) / 10;
+        if (Math.abs(Mf - r1) < 0.001) valid.push({ M1, V1, M2, V2, target: r1 });
+      }
+      const p = pickFresh(valid, (x) => `B_MIX:${x.M1}:${x.V1}:${x.M2}:${x.V2}`);
+      const c = p.target;
+      const opts = [
+        `${c.toFixed(1)} M`,
+        `${(c + 0.5).toFixed(1)} M`,
+        `${Math.max(0.2, c - 0.4).toFixed(1)} M`,
+        `${((p.M1 + p.M2) / 2 === c ? c + 0.8 : (p.M1 + p.M2) / 2).toFixed(1)} M`
+      ];
+      launchBlast(`ZAP FINAL M_f`, `${p.M1}M(${p.V1}mL) + ${p.M2}M(${p.V2}mL)`, opts, 0, `${c.toFixed(1)} M ✨`);
+    }
+
+    function drawBlast(dt) {
+      for (const o of rBlast.orbs) {
+        if (!G.paused) {
+          o.x += o.vx * dt; o.y += o.vy * dt;
+          if (o.x < o.r + 14) { o.x = o.r + 14; o.vx = Math.abs(o.vx); }
+          if (o.x > CW - o.r - 14) { o.x = CW - o.r - 14; o.vx = -Math.abs(o.vx); }
+          if (o.y < o.r + 48) { o.y = o.r + 48; o.vy = Math.abs(o.vy); }
+          if (o.y > CH - o.r - 36) { o.y = CH - o.r - 36; o.vy = -Math.abs(o.vy); }
+        }
+        ctx.save();
+        ctx.fillStyle = "rgba(8,20,42,0.88)"; ctx.strokeStyle = o.col; ctx.lineWidth = 3;
+        ctx.shadowColor = o.col; ctx.shadowBlur = 16;
+        ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#fff"; ctx.font = "bold 13px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(o.lbl, o.x, o.y);
+        ctx.restore();
+      }
+      // Bottom laser turret
+      ctx.fillStyle = "#22d3ee";
+      ctx.beginPath(); ctx.arc(CW / 2, CH - 10, 14, Math.PI, 0); ctx.fill();
+      if (rBlast.laser && rBlast.laser.life > 0) {
+        rBlast.laser.life -= dt * 3;
+        ctx.save();
+        ctx.strokeStyle = rBlast.laser.col; ctx.lineWidth = 5;
+        ctx.shadowColor = rBlast.laser.col; ctx.shadowBlur = 14;
+        ctx.beginPath(); ctx.moveTo(CW / 2, CH - 14); ctx.lineTo(rBlast.laser.x, rBlast.laser.y); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function handleBlastClick(cx, cy) {
+      if (G.currentMech !== "blast" || G.paused) return;
+      const r = gCanvas.getBoundingClientRect();
+      const x = cx - r.left, y = cy - r.top;
+      for (const o of rBlast.orbs) {
+        if (Math.hypot(x - o.x, y - o.y) <= o.r + 8) {
+          rBlast.laser = { x: o.x, y: o.y, col: o.correct ? "#34d399" : "#fb7185", life: 1 };
+          if (o.correct) {
+            burst(o.x, o.y, "#34d399", 36);
+            completeRound(rBlast.targetLbl);
+          } else {
+            burst(o.x, o.y, "#fb7185", 24);
+            recordMistake(o.x, o.y, "WRONG ORB");
+          }
+          return;
+        }
+      }
+    }
+
+    // ==================== 13C. NEW MECHANIC B: CRYO-VAULT KEYPAD ====================
+    const rKey = { val: "", target: 0, tol: 1.5, unit: "%", title: "" };
+
+    function launchKeypad(mainText, refText, targetNum, tol, unit) {
+      G.currentMech = "keypad";
+      rKey.val = ""; rKey.target = targetNum; rKey.tol = tol; rKey.unit = unit; rKey.title = mainText;
+      setTarget(mainText, refText);
+      document.getElementById("live-pill").textContent = `VAULT: _ ${unit}`;
+
+      const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"];
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1">
+            ${keys.map((k) => `<button data-k="${k}" type="button" class="kp-btn neon-btn w-9 h-9 sm:w-10 sm:h-10 rounded-xl frosted-soft text-cyan-100 font-mono font-extrabold text-sm">${k}</button>`).join("")}
+          </div>
+          <button id="kp-go" type="button" class="neon-btn px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-sm sm:text-base shadow-lg">
+            🔓 UNLOCK
+          </button>
+        </div>
+      `;
+      document.querySelectorAll(".kp-btn").forEach((b) => {
+        b.addEventListener("click", () => pressKeypad(b.dataset.k));
+      });
+      document.getElementById("kp-go").addEventListener("click", submitKeypad);
+    }
+
+    function pressKeypad(k) {
+      if (G.currentMech !== "keypad" || G.paused) return;
+      if (k === "⌫") rKey.val = rKey.val.slice(0, -1);
+      else if (k === "." && rKey.val.includes(".")) return;
+      else if (rKey.val.length < 7) rKey.val += k;
+      sfx("pop", 1.05);
+      document.getElementById("live-pill").textContent = `VAULT: ${rKey.val || "_"} ${rKey.unit}`;
+    }
+
+    function submitKeypad() {
+      if (G.currentMech !== "keypad" || G.paused) return;
+      const num = parseFloat(rKey.val);
+      if (!isNaN(num) && Math.abs(num - rKey.target) <= rKey.tol) {
+        burst(CW / 2, CH / 2, "#34d399", 36);
+        completeRound(`${rKey.target} ${rKey.unit} 🔓`);
+      } else {
+        recordMistake(CW / 2, CH / 2, `${isNaN(num) ? "EMPTY" : num + " " + rKey.unit}`);
+      }
+    }
+
+    function initKeypadPct() {
+      const p = pickFresh(PCT_POOL, (x) => `K_PCT:${x.f}:${x.el}`);
+      launchKeypad(`ENTER % ${p.el}`, `${p.f} • ${p.ref}`, p.pct, 1.5, "%");
+    }
+
+    function initKeypadDil() {
+      const valid = [];
+      const V1s = [50, 100, 150, 200, 250], M1s = [1.0, 1.5, 2.0, 2.5, 3.0, 4.0];
+      const cleanM2 = [0.2, 0.25, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0];
+      for (const V1 of V1s) for (const M1 of M1s) for (let V2 = V1 + 100; V2 <= 1000; V2 += 50) {
+        const M2 = (M1 * V1) / V2;
+        const match = cleanM2.find((c) => Math.abs(c - M2) < 0.001);
+        if (match && match < M1) valid.push({ M1, V1, M2: match, V2 });
+      }
+      const p = pickFresh(valid, (x) => `K_DIL:${x.M1}:${x.V1}:${x.V2}`);
+      launchKeypad(`ENTER V₂ (mL) → ${p.M2} M`, `${p.M1}M × ${p.V1}mL`, p.V2, 2, "mL");
+    }
+
+    function drawKeypad() {
+      const cx = CW / 2, cy = CH / 2, rad = Math.min(CW, CH) * 0.34;
+      ctx.save();
+      ctx.fillStyle = "rgba(8,20,42,0.82)"; ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 4;
+      ctx.shadowColor = "#22d3ee"; ctx.shadowBlur = 18;
+      ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "rgba(52,211,153,0.4)"; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.arc(cx, cy, rad - 14, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#94a3b8"; ctx.font = "bold 13px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText("CRYO-VAULT CODE", cx, cy - 26);
+      ctx.fillStyle = "#34d399"; ctx.font = "bold 36px JetBrains Mono";
+      ctx.fillText(`${rKey.val || "___"} ${rKey.unit}`, cx, cy + 16);
+      ctx.restore();
+    }
+
+
+    // ==================== 13D. 10 NEW GAME MECHANICS (SAME 8 TOPICS) ====================
+
+    // --- Helper: Question Generators for Existing 8 Topics ---
+    function genTopicQ(topic) {
+      if (topic === 0) {
+        const sp = pickFresh(R1_GASES, (x) => `M0:${x.f}:${Math.floor(studentEntropy()*100)}`);
+        const n = [0.5, 1, 1.5, 2, 2.5, 3][Math.floor(studentEntropy() * 6)];
+        const askVol = studentEntropy() < 0.5;
+        if (askVol) {
+          const ans = Number((n * 22.4).toFixed(1));
+          const massG = Number((n * sp.M).toFixed(1));
+          return { main: `VOL (STP) OF ${massG} g`, ref: `${sp.f} • ${sp.M} g/mol`, ans, unit: "L", opts: makeNumOpts(ans, [5.6, 11.2, 22.4], " L", 1) };
+        } else {
+          const ans = Number((n * sp.M).toFixed(1));
+          const vol = Number((n * 22.4).toFixed(1));
+          return { main: `MASS OF ${vol} L (STP)`, ref: `${sp.f} • ${sp.M} g/mol`, ans, unit: "g", opts: makeNumOpts(ans, [sp.M * 0.5, sp.M, sp.M * 1.5], " g", 1) };
+        }
+      }
+      if (topic === 1) {
+        const sp = pickFresh(R2_SPECIES, (x) => `M1:${x.f}:${Math.floor(studentEntropy()*100)}`);
+        const n = [0.5, 1, 1.5, 2, 2.5, 3][Math.floor(studentEntropy() * 6)];
+        const ans = Number((n * 6.02).toFixed(2));
+        const massG = Number((n * sp.M).toFixed(1));
+        return { main: `PARTICLES IN ${massG} g`, ref: `${sp.f} • ${sp.M} g/mol`, ans, unit: "×10²³", opts: makeNumOpts(ans, [3.01, 6.02, 1.51], "×10²³", 2) };
+      }
+      if (topic === 2) {
+        const f = pickFresh(FORGE_POOL, (x) => `M2:${x.emp}x${x.n}:${Math.floor(studentEntropy()*50)}`);
+        const ansStr = scaledFormula(f.atoms, f.n);
+        const targetM = f.empM * f.n;
+        const set = new Set([ansStr]);
+        for (let k = 1; k <= 6; k++) {
+          if (set.size >= 4) break;
+          if (k !== f.n) set.add(scaledFormula(f.atoms, k));
+        }
+        return { main: `FORMULA FOR ${targetM} u`, ref: `EF: ${f.emp} (${f.empM} u)`, ansStr, opts: Array.from(set).slice(0, 4) };
+      }
+      if (topic === 3) {
+        const p = pickFresh(PCT_POOL, (x) => `M3:${x.f}:${x.el}:${Math.floor(studentEntropy()*50)}`);
+        const ans = Math.round(p.pct);
+        return { main: `MASS % OF ${p.el}`, ref: `${p.f} • ${p.ref}`, ans, unit: "%", opts: makeNumOpts(ans, [8, 12, 15, 20], "%", 0) };
+      }
+      if (topic === 4) {
+        const sol = pickFresh(SOLUTES, (x) => `M4:${x.f}:${Math.floor(studentEntropy()*50)}`);
+        const mode = studentEntropy() < 0.5 ? "M" : "m";
+        const u = mode === "M" ? "L" : "kg";
+        const amt = [0.5, 1, 2][Math.floor(studentEntropy() * 3)];
+        const conc = [0.5, 1.0, 1.5, 2.0][Math.floor(studentEntropy() * 4)];
+        const reqMass = Number((conc * amt * sol.M).toFixed(1));
+        return { main: `MASS FOR ${conc.toFixed(1)} ${mode} (${amt} ${u})`, ref: `${sol.f} • ${sol.M} g/mol`, ans: reqMass, unit: "g", opts: makeNumOpts(reqMass, [sol.M * 0.25, sol.M * 0.5, sol.M], " g", 1) };
+      }
+      if (topic === 5) {
+        const nA = [1, 2, 3, 4][Math.floor(studentEntropy() * 4)];
+        const nB = [1, 2, 3, 4][Math.floor(studentEntropy() * 4)];
+        const ans = Number((nA / (nA + nB)).toFixed(2));
+        const g1 = GAS_LIST[Math.floor(studentEntropy() * GAS_LIST.length)].f;
+        return { main: `MOLE FRACTION χ(${g1})`, ref: `${nA} mol ${g1} + ${nB} mol other`, ans, unit: "", opts: makeNumOpts(ans, [0.1, 0.15, 0.2, 0.25], "", 2) };
+      }
+      if (topic === 6) {
+        const V1 = [50, 100, 200][Math.floor(studentEntropy() * 3)];
+        const M1 = [2, 3, 4][Math.floor(studentEntropy() * 3)];
+        const mult = [2, 4, 5][Math.floor(studentEntropy() * 3)];
+        const V2 = V1 * mult;
+        const M2 = Number((M1 / mult).toFixed(2));
+        return { main: `FINAL V₂ FOR ${M2} M`, ref: `${M1}M × ${V1}mL`, ans: V2, unit: "mL", opts: makeNumOpts(V2, [50, 100, 150, 200], " mL", 0) };
+      }
+      // topic === 7
+      const V1 = [100, 200][Math.floor(studentEntropy() * 2)];
+      const V2 = [100, 200, 300][Math.floor(studentEntropy() * 3)];
+      const M1 = [1, 2, 3][Math.floor(studentEntropy() * 3)];
+      const M2 = M1 === 2 ? 4 : 2;
+      const ans = Number(((M1 * V1 + M2 * V2) / (V1 + V2)).toFixed(2));
+      return { main: `MIXED M_f`, ref: `${M1}M(${V1}mL) + ${M2}M(${V2}mL)`, ans, unit: "M", opts: makeNumOpts(ans, [0.25, 0.5, 0.75, 1.0], " M", 2) };
+    }
+
+    function makeNumOpts(ans, deltas, suffix, dec) {
+      const s = new Set([ans.toFixed(dec) + suffix]);
+      for (const d of shuffleArr(deltas)) {
+        if (s.size >= 4) break;
+        const v1 = ans + d;
+        if (v1 > 0) s.add(v1.toFixed(dec) + suffix);
+        if (s.size >= 4) break;
+        const v2 = ans - d;
+        if (v2 > 0) s.add(v2.toFixed(dec) + suffix);
+      }
+      let k = 1;
+      while (s.size < 4) { s.add((ans + k * (deltas[0] || 1)).toFixed(dec) + suffix); k++; }
+      return Array.from(s).slice(0, 4);
+    }
+
+    // --- 1. CRYO-CONVEYOR INSPECTOR ---
+    const rConv = { items: [], speed: 120, targetLbl: "", scroll: 0 };
+    function initConveyor(topic) {
+      G.currentMech = "conveyor";
+      const q = genTopicQ(topic);
+      rConv.targetLbl = q.opts[0];
+      const order = shuffleArr(q.opts);
+      rConv.items = order.map((lbl, i) => ({ lbl, correct: lbl === q.opts[0], x: i * 195 + 80 }));
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = "📦 GRAB IN GREEN ZONE";
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-center">
+          <button id="cv-grab" type="button" class="neon-btn px-8 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            🦾 GRAB CRATE (SPACE)
+          </button>
+        </div>
+      `;
+      document.getElementById("cv-grab").addEventListener("click", grabConveyor);
+    }
+    function grabConveyor() {
+      if (G.currentMech !== "conveyor" || G.paused) return;
+      const cx = CW / 2;
+      const hit = rConv.items.find((it) => Math.abs(it.x - cx) < 62);
+      if (!hit) { recordMistake(cx, CH / 2, "MISSED"); return; }
+      if (hit.correct) { burst(cx, CH / 2, "#34d399", 36); completeRound(`${hit.lbl} ✨`); }
+      else { recordMistake(cx, CH / 2, hit.lbl); }
+    }
+    function drawConveyor(dt) {
+      const cy = CH * 0.56, cx = CW / 2;
+      rConv.scroll = (rConv.scroll + rConv.speed * dt) % 40;
+      ctx.fillStyle = "rgba(15,37,71,0.9)"; ctx.fillRect(0, cy + 28, CW, 24);
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
+      for (let x = -40 + rConv.scroll; x < CW + 40; x += 40) {
+        ctx.beginPath(); ctx.moveTo(x, cy + 28); ctx.lineTo(x + 16, cy + 52); ctx.stroke();
+      }
+      // Scanner Zone
+      ctx.fillStyle = "rgba(52,211,153,0.16)"; ctx.strokeStyle = "#34d399"; ctx.lineWidth = 3;
+      rr(ctx, cx - 64, cy - 48, 128, 84, 14); ctx.fill(); ctx.stroke();
+      for (const it of rConv.items) {
+        if (!G.paused) { it.x += rConv.speed * dt; if (it.x > CW + 90) it.x -= rConv.items.length * 195; }
+        ctx.fillStyle = "rgba(8,20,42,0.92)"; ctx.strokeStyle = Math.abs(it.x - cx) < 62 ? "#34d399" : "#22d3ee"; ctx.lineWidth = 2.5;
+        rr(ctx, it.x - 52, cy - 28, 104, 54, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 13px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(it.lbl, it.x, cy - 1);
+      }
+    }
+
+    // --- 2. QUANTUM ROULETTE (SPIN LOCK) ---
+    const rWheel = { segs: [], ang: 0, spd: 1.55 };
+    function initWheel(topic) {
+      G.currentMech = "wheel";
+      const q = genTopicQ(topic);
+      rWheel.segs = shuffleArr(q.opts).map((lbl) => ({ lbl, correct: lbl === q.opts[0] }));
+      rWheel.ang = 0;
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = "🎡 LOCK AT TOP POINTER";
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-center">
+          <button id="wh-lock" type="button" class="neon-btn px-8 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            ⚡ LOCK WEDGE (SPACE)
+          </button>
+        </div>
+      `;
+      document.getElementById("wh-lock").addEventListener("click", lockWheel);
+    }
+    function lockWheel() {
+      if (G.currentMech !== "wheel" || G.paused) return;
+      const n = rWheel.segs.length, step = (Math.PI * 2) / n;
+      const ptr = (-Math.PI / 2 - rWheel.ang % (Math.PI * 2) + Math.PI * 4) % (Math.PI * 2);
+      const idx = Math.floor(ptr / step) % n;
+      const hit = rWheel.segs[idx];
+      if (hit.correct) { burst(CW / 2, CH / 2, "#fbbf24", 36); completeRound(`${hit.lbl} ✨`); }
+      else { recordMistake(CW / 2, CH / 2, hit.lbl); }
+    }
+    function drawWheel(dt) {
+      if (!G.paused) rWheel.ang += rWheel.spd * dt;
+      const cx = CW / 2, cy = CH * 0.53, rad = Math.min(CW, CH) * 0.36;
+      const cols = ["rgba(34,211,238,0.35)", "rgba(52,211,153,0.35)", "rgba(232,121,249,0.35)", "rgba(251,191,36,0.35)"];
+      const step = (Math.PI * 2) / rWheel.segs.length;
+      rWheel.segs.forEach((s, i) => {
+        const a0 = rWheel.ang + i * step, a1 = a0 + step;
+        ctx.fillStyle = cols[i % cols.length]; ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, rad, a0, a1); ctx.closePath(); ctx.fill(); ctx.stroke();
+        const mid = (a0 + a1) / 2;
+        ctx.fillStyle = "#fff"; ctx.font = "bold 13px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(s.lbl, cx + Math.cos(mid) * (rad * 0.62), cy + Math.sin(mid) * (rad * 0.62));
+      });
+      // Top Pointer
+      ctx.fillStyle = "#fb7185";
+      ctx.beginPath(); ctx.moveTo(cx, cy - rad + 12); ctx.lineTo(cx - 12, cy - rad - 14); ctx.lineTo(cx + 12, cy - rad - 14); ctx.closePath(); ctx.fill();
+    }
+
+    // --- 3. CRYO-BEAM SCALE (BALANCE) ---
+    const rBal = { target: 0, cur: 0, step: 1, unit: "g", tilt: 0 };
+    function initBalance(topic) {
+      G.currentMech = "balance";
+      const q = genTopicQ(topic);
+      rBal.target = q.ans; rBal.unit = q.unit; rBal.cur = 0;
+      rBal.step = q.ans >= 40 ? 10 : q.ans >= 10 ? 2 : 0.5;
+      const big = Number((rBal.step * 4).toFixed(1));
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = `PAN: 0 ${rBal.unit}`;
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="bl-m" type="button" class="neon-btn px-3 py-2 rounded-xl frosted-soft text-rose-300 font-mono font-bold text-xs">−${rBal.step}</button>
+            <button id="bl-p1" type="button" class="neon-btn px-3 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-mono font-bold text-xs">+${rBal.step}</button>
+            <button id="bl-p2" type="button" class="neon-btn px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 font-mono font-bold text-xs">+${big}</button>
+          </div>
+          <button id="bl-go" type="button" class="neon-btn px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-base">⚖️ WEIGH</button>
+        </div>
+      `;
+      const mod = (d) => {
+        rBal.cur = Math.max(0, Number((rBal.cur + d).toFixed(2)));
+        sfx("pop", d > 0 ? 1.1 : 0.9);
+        document.getElementById("live-pill").textContent = `PAN: ${rBal.cur} ${rBal.unit}`;
+      };
+      document.getElementById("bl-m").addEventListener("click", () => mod(-rBal.step));
+      document.getElementById("bl-p1").addEventListener("click", () => mod(rBal.step));
+      document.getElementById("bl-p2").addEventListener("click", () => mod(big));
+      document.getElementById("bl-go").addEventListener("click", () => {
+        if (Math.abs(rBal.cur - rBal.target) <= Math.max(0.2, rBal.step * 0.5)) {
+          burst(CW / 2, CH / 2, "#34d399", 36); completeRound(`${rBal.target} ${rBal.unit} ⚖️`);
+        } else { recordMistake(CW / 2, CH / 2, `${rBal.cur} ${rBal.unit}`); }
+      });
+    }
+    function drawBalance(dt) {
+      const cx = CW / 2, cy = CH * 0.58;
+      const diff = Math.max(-1, Math.min(1, (rBal.cur - rBal.target) / Math.max(1, rBal.target)));
+      rBal.tilt += (diff * 0.38 - rBal.tilt) * Math.min(1, dt * 8);
+      ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx - 22, cy + 58); ctx.lineTo(cx + 22, cy + 58); ctx.closePath(); ctx.fill();
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(rBal.tilt);
+      ctx.strokeStyle = Math.abs(rBal.tilt) < 0.04 ? "#34d399" : "#e0f2fe"; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(-130, 0); ctx.lineTo(130, 0); ctx.stroke();
+      ctx.fillStyle = "rgba(34,211,238,0.35)"; rr(ctx, -165, -36, 70, 32, 8); ctx.fill();
+      ctx.fillStyle = "rgba(251,191,36,0.35)"; rr(ctx, 95, -36, 70, 32, 8); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 12px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText("TARGET", -130, -16);
+      ctx.fillText(`${rBal.cur}`, 130, -16);
+      ctx.restore();
+    }
+
+    // --- 4. SONAR RADAR SWEEP ---
+    const rRadar = { ang: 0, blips: [] };
+    function initRadar(topic) {
+      G.currentMech = "radar";
+      const q = genTopicQ(topic);
+      const rad = Math.min(CW, CH) * 0.25;
+      rRadar.blips = shuffleArr(q.opts).map((lbl, i) => {
+        const a = (i * Math.PI) / 2 + 0.6;
+        return { lbl, correct: lbl === q.opts[0], x: CW / 2 + Math.cos(a) * rad, y: CH / 2 + Math.sin(a) * rad, r: 36 };
+      });
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = "📡 CLICK EXACT BLIP";
+      document.getElementById("action-dock").innerHTML = `<div class="text-center font-mono font-bold text-xs text-emerald-300 py-1">📡 TAP THE CORRECT RADAR BLIP</div>`;
+    }
+    function drawRadar(dt) {
+      if (!G.paused) rRadar.ang = (rRadar.ang + dt * 1.8) % (Math.PI * 2);
+      const cx = CW / 2, cy = CH / 2, rad = Math.min(CW, CH) * 0.38;
+      ctx.strokeStyle = "rgba(52,211,153,0.35)"; ctx.lineWidth = 2;
+      [1, 0.66, 0.33].forEach((k) => { ctx.beginPath(); ctx.arc(cx, cy, rad * k, 0, Math.PI * 2); ctx.stroke(); });
+      ctx.fillStyle = "rgba(52,211,153,0.18)";
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, rad, rRadar.ang - 0.45, rRadar.ang); ctx.closePath(); ctx.fill();
+      for (const b of rRadar.blips) {
+        ctx.fillStyle = "rgba(8,20,42,0.9)"; ctx.strokeStyle = "#34d399"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 12px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(b.lbl, b.x, b.y);
+      }
+    }
+    function handleRadarClick(cx, cy) {
+      const r = gCanvas.getBoundingClientRect(), x = cx - r.left, y = cy - r.top;
+      for (const b of rRadar.blips) {
+        if (Math.hypot(x - b.x, y - b.y) <= b.r + 8) {
+          if (b.correct) { burst(b.x, b.y, "#34d399", 36); completeRound(`${b.lbl} 📡`); }
+          else { recordMistake(b.x, b.y, b.lbl); }
+          return;
+        }
+      }
+    }
+
+    // --- 5. PRESSURE VALVE PUMP ---
+    const rValve = { val: 0, max: 100, target: 50, unit: "mL", pumping: false, rate: 40 };
+    function initValve(topic) {
+      G.currentMech = "valve";
+      const q = genTopicQ(topic);
+      rValve.target = q.ans; rValve.unit = q.unit; rValve.val = 0; rValve.pumping = false;
+      rValve.max = Math.max(q.ans * 1.6, q.ans + 5);
+      rValve.rate = rValve.max * 0.35;
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = `0 ${rValve.unit}`;
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="vl-pump" type="button" class="neon-btn px-5 py-2.5 rounded-xl bg-cyan-500/25 border border-cyan-400 text-cyan-100 font-mono font-bold text-sm">🔥 HOLD TO PUMP</button>
+            <button id="vl-bleed" type="button" class="neon-btn px-3.5 py-2.5 rounded-xl frosted-soft text-rose-300 font-mono font-bold text-xs">−BLEED</button>
+          </div>
+          <button id="vl-seal" type="button" class="neon-btn px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-display font-bold text-base">🔒 SEAL</button>
+        </div>
+      `;
+      const pBtn = document.getElementById("vl-pump");
+      pBtn.addEventListener("pointerdown", () => (rValve.pumping = true));
+      pBtn.addEventListener("pointerup", () => (rValve.pumping = false));
+      pBtn.addEventListener("pointerleave", () => (rValve.pumping = false));
+      document.getElementById("vl-bleed").addEventListener("click", () => {
+        rValve.val = Math.max(0, rValve.val - rValve.max * 0.05); sfx("glug");
+      });
+      document.getElementById("vl-seal").addEventListener("click", () => {
+        if (Math.abs(rValve.val - rValve.target) <= Math.max(0.25, rValve.target * 0.08)) {
+          burst(CW / 2, CH / 2, "#34d399", 36); completeRound(`${rValve.target} ${rValve.unit} ✨`);
+        } else { recordMistake(CW / 2, CH / 2, `${rValve.val.toFixed(1)} ${rValve.unit}`); }
+      });
+    }
+    function drawValve(dt) {
+      if (!G.paused && rValve.pumping) {
+        rValve.val = Math.min(rValve.max, rValve.val + rValve.rate * dt);
+        document.getElementById("live-pill").textContent = `${rValve.val.toFixed(1)} ${rValve.unit}`;
+      }
+      const cx = CW / 2, cy = CH * 0.62, rad = Math.min(CW, CH) * 0.36;
+      ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.lineWidth = 14;
+      ctx.beginPath(); ctx.arc(cx, cy, rad, Math.PI, Math.PI * 2); ctx.stroke();
+      const ratio = rValve.val / rValve.max;
+      ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 14;
+      ctx.beginPath(); ctx.arc(cx, cy, rad, Math.PI, Math.PI + ratio * Math.PI); ctx.stroke();
+      const ang = Math.PI + ratio * Math.PI;
+      ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang) * (rad - 12), cy + Math.sin(ang) * (rad - 12)); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 24px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText(`${rValve.val.toFixed(1)} ${rValve.unit}`, cx, cy - 26);
+    }
+
+    // --- 6. CRYO-TILE MATRIX (3x3 GRID) ---
+    const rGrid = { tiles: [] };
+    function initGrid(topic) {
+      G.currentMech = "grid";
+      const q = genTopicQ(topic);
+      const ans = q.opts[0];
+      const pool = [...q.opts];
+      while (pool.length < 9) {
+        if (q.ansStr) pool.push(q.opts[pool.length % q.opts.length]);
+        else pool.push((q.ans + (pool.length + 1) * 3).toFixed(q.unit === "%" ? 0 : 1) + (q.unit ? " " + q.unit : ""));
+      }
+      const shuffled = shuffleArr(pool.slice(0, 9));
+      rGrid.tiles = shuffled.map((lbl, i) => ({ lbl, correct: lbl === ans, row: Math.floor(i / 3), col: i % 3 }));
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = "🧊 SHATTER EXACT TILE";
+      document.getElementById("action-dock").innerHTML = `<div class="text-center font-mono font-bold text-xs text-cyan-200 py-1">🧊 CLICK THE MATCHING ICE TILE</div>`;
+    }
+    function drawGrid() {
+      const tw = Math.min(120, (CW - 70) / 3), th = Math.min(64, (CH - 90) / 3);
+      const sx = CW / 2 - (tw * 3 + 20) / 2, sy = CH / 2 - (th * 3 + 20) / 2 + 10;
+      for (const t of rGrid.tiles) {
+        t.x = sx + t.col * (tw + 10); t.y = sy + t.row * (th + 10); t.w = tw; t.h = th;
+        ctx.fillStyle = "rgba(8,20,42,0.88)"; ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5;
+        rr(ctx, t.x, t.y, t.w, t.h, 12); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 13px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(t.lbl, t.x + t.w / 2, t.y + t.h / 2);
+      }
+    }
+    function handleGridClick(cx, cy) {
+      const r = gCanvas.getBoundingClientRect(), x = cx - r.left, y = cy - r.top;
+      for (const t of rGrid.tiles) {
+        if (x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h) {
+          if (t.correct) { burst(t.x + t.w / 2, t.y + t.h / 2, "#34d399", 36); completeRound(`${t.lbl} 🧊`); }
+          else { recordMistake(t.x + t.w / 2, t.y + t.h / 2, t.lbl); }
+          return;
+        }
+      }
+    }
+
+    // --- 7. TITRATION BURETTE DROPPER ---
+    const rBur = { cur: 0, target: 0, step: 10, unit: "mL", drops: [] };
+    function initBurette(topic) {
+      G.currentMech = "burette";
+      const q = genTopicQ(topic);
+      rBur.target = q.ans; rBur.unit = q.unit; rBur.cur = 0; rBur.drops = [];
+      rBur.step = q.ans >= 100 ? 50 : q.ans >= 20 ? 5 : 1;
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = `0 ${rBur.unit}`;
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="bu-sub" type="button" class="neon-btn px-3.5 py-2 rounded-xl frosted-soft text-rose-300 font-mono font-bold text-xs">−${rBur.step}</button>
+            <button id="bu-add" type="button" class="neon-btn px-4 py-2 rounded-xl bg-fuchsia-500/25 border border-fuchsia-400 text-fuchsia-200 font-mono font-bold text-xs">💧 +${rBur.step} ${rBur.unit}</button>
+          </div>
+          <button id="bu-go" type="button" class="neon-btn px-6 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-400 to-emerald-400 text-slate-950 font-display font-bold text-base">🧪 TITRATE</button>
+        </div>
+      `;
+      document.getElementById("bu-sub").addEventListener("click", () => {
+        rBur.cur = Math.max(0, Number((rBur.cur - rBur.step).toFixed(1))); sfx("pop", 0.9);
+        document.getElementById("live-pill").textContent = `${rBur.cur} ${rBur.unit}`;
+      });
+      document.getElementById("bu-add").addEventListener("click", () => {
+        rBur.cur = Number((rBur.cur + rBur.step).toFixed(1)); sfx("glug");
+        rBur.drops.push({ y: 95, vy: 220 });
+        document.getElementById("live-pill").textContent = `${rBur.cur} ${rBur.unit}`;
+      });
+      document.getElementById("bu-go").addEventListener("click", () => {
+        if (Math.abs(rBur.cur - rBur.target) <= Math.max(0.5, rBur.step * 0.5)) {
+          burst(CW / 2, CH * 0.72, "#e879f9", 36); completeRound(`${rBur.target} ${rBur.unit} ✨`);
+        } else { recordMistake(CW / 2, CH * 0.72, `${rBur.cur} ${rBur.unit}`); }
+      });
+    }
+    function drawBurette(dt) {
+      const cx = CW / 2;
+      ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 3;
+      rr(ctx, cx - 14, 16, 28, 76, 6); ctx.stroke();
+      for (let i = rBur.drops.length - 1; i >= 0; i--) {
+        const d = rBur.drops[i]; d.y += d.vy * dt;
+        ctx.fillStyle = "#e879f9"; ctx.beginPath(); ctx.arc(cx, d.y, 5, 0, Math.PI * 2); ctx.fill();
+        if (d.y > CH * 0.68) rBur.drops.splice(i, 1);
+      }
+      // Conical Flask
+      const fy = CH * 0.72;
+      ctx.fillStyle = "rgba(232,121,249,0.45)";
+      ctx.beginPath(); ctx.moveTo(cx - 55, fy + 40); ctx.lineTo(cx + 55, fy + 40); ctx.lineTo(cx + 26, fy - 12); ctx.lineTo(cx - 26, fy - 12); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(cx - 16, fy - 48); ctx.lineTo(cx - 16, fy - 24); ctx.lineTo(cx - 60, fy + 42); ctx.lineTo(cx + 60, fy + 42); ctx.lineTo(cx + 16, fy - 24); ctx.lineTo(cx + 16, fy - 48); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 15px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText(`${rBur.cur} ${rBur.unit}`, cx, fy + 22);
+    }
+
+    // --- 8. PLASMA CIRCUIT ROUTER ---
+    const rCirc = { lanes: [], pulse: 0 };
+    function initCircuit(topic) {
+      G.currentMech = "circuit";
+      const q = genTopicQ(topic);
+      rCirc.lanes = shuffleArr(q.opts).map((lbl, i) => ({ lbl, correct: lbl === q.opts[0], idx: i }));
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = "⚡ ROUTE PLASMA";
+      document.getElementById("action-dock").innerHTML = `<div class="text-center font-mono font-bold text-xs text-amber-200 py-1">⚡ CLICK THE CORRECT CIRCUIT CONDUIT</div>`;
+    }
+    function drawCircuit(dt) {
+      rCirc.pulse = (rCirc.pulse + dt * 160) % (CW - 140);
+      const startY = CH * 0.22, gap = (CH * 0.62) / 3;
+      rCirc.lanes.forEach((ln, i) => {
+        const y = startY + i * gap;
+        ln.y = y;
+        ctx.strokeStyle = "rgba(56,189,248,0.45)"; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(60, y); ctx.lineTo(CW - 60, y); ctx.stroke();
+        ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(70 + rCirc.pulse, y, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(8,20,42,0.92)"; ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 2.5;
+        rr(ctx, CW / 2 - 72, y - 18, 144, 36, 10); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 13px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(ln.lbl, CW / 2, y);
+      });
+    }
+    function handleCircuitClick(cx, cy) {
+      const r = gCanvas.getBoundingClientRect(), y = cy - r.top;
+      for (const ln of rCirc.lanes) {
+        if (Math.abs(y - ln.y) <= 24) {
+          if (ln.correct) { burst(CW / 2, ln.y, "#fbbf24", 36); completeRound(`${ln.lbl} ⚡`); }
+          else { recordMistake(CW / 2, ln.y, ln.lbl); }
+          return;
+        }
+      }
+    }
+
+    // --- 9. HOLO-CARD PICKER ---
+    const rCards = { cards: [], t: 0 };
+    function initCards(topic) {
+      G.currentMech = "cards";
+      const q = genTopicQ(topic);
+      rCards.cards = shuffleArr(q.opts).map((lbl, i) => ({ lbl, correct: lbl === q.opts[0], i }));
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = "🃏 PICK EXACT CARD";
+      document.getElementById("action-dock").innerHTML = `<div class="text-center font-mono font-bold text-xs text-cyan-200 py-1">🃏 TAP THE HOLOGRAPHIC CARD</div>`;
+    }
+    function drawCards(dt) {
+      rCards.t += dt * 3;
+      const cw = Math.min(130, (CW - 70) / 4), ch = 128;
+      const sx = CW / 2 - (cw * 4 + 36) / 2;
+      rCards.cards.forEach((c, i) => {
+        c.x = sx + i * (cw + 12);
+        c.y = CH / 2 - ch / 2 + Math.sin(rCards.t + i * 1.1) * 8;
+        c.w = cw; c.h = ch;
+        const g = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
+        g.addColorStop(0, "rgba(34,211,238,0.28)"); g.addColorStop(1, "rgba(8,20,42,0.92)");
+        ctx.fillStyle = g; ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5;
+        rr(ctx, c.x, c.y, c.w, c.h, 14); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 14px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(c.lbl, c.x + c.w / 2, c.y + c.h / 2);
+      });
+    }
+    function handleCardsClick(cx, cy) {
+      const r = gCanvas.getBoundingClientRect(), x = cx - r.left, y = cy - r.top;
+      for (const c of rCards.cards) {
+        if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) {
+          if (c.correct) { burst(c.x + c.w / 2, c.y + c.h / 2, "#34d399", 36); completeRound(`${c.lbl} 🃏`); }
+          else { recordMistake(c.x + c.w / 2, c.y + c.h / 2, c.lbl); }
+          return;
+        }
+      }
+    }
+
+    // --- 10. FREQUENCY WAVE TUNER ---
+    const rTune = { val: 0, target: 0, step: 1, unit: "%", ph: 0 };
+    function initTuner(topic) {
+      G.currentMech = "tuner";
+      const q = genTopicQ(topic);
+      rTune.target = q.ans; rTune.unit = q.unit;
+      rTune.step = q.unit === "%" ? 1 : 0.05;
+      rTune.val = q.unit === "%" ? 50 : 0.5;
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = `FREQ: ${rTune.val}${rTune.unit}`;
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="tn-m" type="button" class="neon-btn px-4 py-2 rounded-xl frosted-soft text-rose-300 font-mono font-bold text-sm">−${rTune.step}</button>
+            <button id="tn-p" type="button" class="neon-btn px-4 py-2 rounded-xl frosted-soft text-cyan-200 font-mono font-bold text-sm">+${rTune.step}</button>
+          </div>
+          <button id="tn-go" type="button" class="neon-btn px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-display font-bold text-base">〰️ SYNC</button>
+        </div>
+      `;
+      const mod = (d) => {
+        rTune.val = Math.max(0, Number((rTune.val + d).toFixed(2))); sfx("pop", d > 0 ? 1.1 : 0.9);
+        document.getElementById("live-pill").textContent = `FREQ: ${rTune.val}${rTune.unit}`;
+      };
+      document.getElementById("tn-m").addEventListener("click", () => mod(-rTune.step));
+      document.getElementById("tn-p").addEventListener("click", () => mod(rTune.step));
+      document.getElementById("tn-go").addEventListener("click", () => {
+        if (Math.abs(rTune.val - rTune.target) <= (rTune.unit === "%" ? 1.5 : 0.03)) {
+          burst(CW / 2, CH / 2, "#34d399", 36); completeRound(`${rTune.target}${rTune.unit} 〰️`);
+        } else { recordMistake(CW / 2, CH / 2, `${rTune.val}${rTune.unit}`); }
+      });
+    }
+    function drawTuner(dt) {
+      rTune.ph += dt * 4;
+      const cy = CH * 0.52;
+      // Target dashed wave
+      ctx.strokeStyle = "rgba(52,211,153,0.45)"; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      for (let x = 20; x < CW - 20; x += 8) {
+        const y = cy + Math.sin(x * 0.03 + rTune.ph) * 48;
+        if (x === 20) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke(); ctx.setLineDash([]);
+      // Player wave
+      const err = Math.min(1, Math.abs(rTune.val - rTune.target) / Math.max(1, rTune.target));
+      ctx.strokeStyle = err < 0.05 ? "#34d399" : "#22d3ee"; ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let x = 20; x < CW - 20; x += 8) {
+        const y = cy + Math.sin(x * (0.03 + err * 0.035) + rTune.ph) * (48 * (1 - err * 0.4));
+        if (x === 20) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold 22px JetBrains Mono"; ctx.textAlign = "center";
+      ctx.fillText(`${rTune.val}${rTune.unit}`, CW / 2, CH * 0.22);
+    }
+
+
+    // --- 11. CRYO-PENDULUM SLICER (TIMING SWING) ---
+    const rPend = { nodes: [], ang: 0, t: 0 };
+    function initPendulum(topic) {
+      G.currentMech = "pendulum";
+      const q = genTopicQ(topic);
+      const angles = [-0.66, -0.22, 0.22, 0.66];
+      rPend.nodes = shuffleArr(q.opts).map((lbl, i) => ({
+        lbl,
+        correct: lbl === q.opts[0],
+        ang: angles[i]
+      }));
+      rPend.t = 0;
+      rPend.ang = 0;
+      setTarget(q.main, q.ref);
+      document.getElementById("live-pill").textContent = "⏳ STRIKE ON TARGET";
+      document.getElementById("action-dock").innerHTML = `
+        <div class="flex items-center justify-center">
+          <button id="pn-strike" type="button" class="neon-btn px-8 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-400 via-cyan-400 to-emerald-400 text-slate-950 font-display font-bold text-base shadow-lg">
+            ⚔️ STRIKE (SPACE)
+          </button>
+        </div>
+      `;
+      document.getElementById("pn-strike").addEventListener("click", strikePendulum);
+    }
+    function strikePendulum() {
+      if (G.currentMech !== "pendulum" || G.paused) return;
+      let closest = null, minDiff = 999;
+      for (const nd of rPend.nodes) {
+        const d = Math.abs(rPend.ang - nd.ang);
+        if (d < minDiff) { minDiff = d; closest = nd; }
+      }
+      const px = CW / 2 + Math.sin(rPend.ang) * (Math.min(CW, CH) * 0.56);
+      const py = 26 + Math.cos(rPend.ang) * (Math.min(CW, CH) * 0.56);
+      if (!closest || minDiff > 0.16) {
+        recordMistake(px, py, "MISSED");
+        return;
+      }
+      if (closest.correct) {
+        burst(px, py, "#34d399", 38);
+        completeRound(`${closest.lbl} ⚔️`);
+      } else {
+        recordMistake(px, py, closest.lbl);
+      }
+    }
+    function drawPendulum(dt) {
+      if (!G.paused) rPend.t += dt * 1.9;
+      rPend.ang = Math.sin(rPend.t) * 0.78;
+      const pivX = CW / 2, pivY = 26;
+      const arm = Math.min(CW * 0.44, CH * 0.66);
+
+      // Arc track
+      ctx.strokeStyle = "rgba(56,189,248,0.28)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(pivX, pivY, arm, Math.PI / 2 - 0.82, Math.PI / 2 + 0.82); ctx.stroke();
+
+      // 4 Answer Nodes along the arc
+      for (const nd of rPend.nodes) {
+        const nx = pivX + Math.sin(nd.ang) * arm;
+        const ny = pivY + Math.cos(nd.ang) * arm;
+        const aligned = Math.abs(rPend.ang - nd.ang) <= 0.14;
+        ctx.fillStyle = aligned ? "rgba(52,211,153,0.32)" : "rgba(8,20,42,0.92)";
+        ctx.strokeStyle = aligned ? "#34d399" : "#22d3ee";
+        ctx.lineWidth = aligned ? 3.5 : 2.5;
+        rr(ctx, nx - 48, ny - 18, 96, 36, 12); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 12px JetBrains Mono"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(nd.lbl, nx, ny);
+      }
+
+      // Swinging Pendulum Arm & Bob
+      const bx = pivX + Math.sin(rPend.ang) * (arm - 26);
+      const by = pivY + Math.cos(rPend.ang) * (arm - 26);
+      ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(pivX, pivY); ctx.lineTo(bx, by); ctx.stroke();
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(pivX, pivY, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      ctx.fillStyle = "#e879f9"; ctx.shadowColor = "#e879f9"; ctx.shadowBlur = 16;
+      ctx.beginPath(); ctx.arc(bx, by, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
     // ==================== 14. ROUND ROUTER & MAIN LOOP ====================
     function startRound(idx) {
       G.round = idx;
@@ -1675,14 +2545,22 @@
       updateHUD();
       resizeGame();
 
-      if (idx === 0) initCatch(false);
-      else if (idx === 1) initCatch(true);
-      else if (idx === 2) initForge();
-      else if (idx === 3) initPct();
-      else if (idx === 4) initBrew();
-      else if (idx === 5) initGas();
-      else if (idx === 6) initDil();
-      else if (idx === 7) initMix();
+      const topic = G.roundOrder[idx] ?? idx;
+      const pickMech = (entries) => {
+        const fresh = entries.filter(([name]) => !G.usedMechs.includes(name));
+        const pool = fresh.length ? fresh : entries;
+        const [chosenName, fn] = pool[Math.floor(studentEntropy() * pool.length)];
+        G.usedMechs.push(chosenName);
+        fn();
+      };
+      if (topic === 0) pickMech([["catch", () => initCatch(false)], ["conveyor", () => initConveyor(0)], ["balance", () => initBalance(0)], ["cards", () => initCards(0)], ["pendulum", () => initPendulum(0)]]);
+      else if (topic === 1) pickMech([["catch", () => initCatch(true)], ["blast", initBlastParticles], ["conveyor", () => initConveyor(1)], ["radar", () => initRadar(1)]]);
+      else if (topic === 2) pickMech([["forge", initForge], ["wheel", () => initWheel(2)], ["grid", () => initGrid(2)], ["cards", () => initCards(2)], ["pendulum", () => initPendulum(2)]]);
+      else if (topic === 3) pickMech([["pct", initPct], ["keypad", initKeypadPct], ["wheel", () => initWheel(3)], ["grid", () => initGrid(3)], ["tuner", () => initTuner(3)]]);
+      else if (topic === 4) pickMech([["brew", initBrew], ["balance", () => initBalance(4)], ["burette", () => initBurette(4)]]);
+      else if (topic === 5) pickMech([["gas", initGas], ["radar", () => initRadar(5)], ["circuit", () => initCircuit(5)], ["tuner", () => initTuner(5)]]);
+      else if (topic === 6) pickMech([["dil", initDil], ["keypad", initKeypadDil], ["valve", () => initValve(6)], ["burette", () => initBurette(6)]]);
+      else if (topic === 7) pickMech([["mix", initMix], ["blast", initBlastMix], ["valve", () => initValve(7)], ["circuit", () => initCircuit(7)], ["pendulum", () => initPendulum(7)]]);
     }
 
     async function endGame(failed = false) {
@@ -1742,17 +2620,30 @@
           G.roundElapsed = Math.max(0, (Date.now() - G.roundStartMs) / 1000);
           document.getElementById("hud-timer").textContent = `⏱ ${fmtTimeShort(G.roundElapsed)}`;
           document.getElementById("hud-speed").textContent = `⚡ +${currentSpeedBonus()}`;
-          if (G.round <= 1) updateCatch(dt);
+          if (G.currentMech === "catch") updateCatch(dt);
         }
 
         ctx.clearRect(0, 0, CW, CH);
-        if (G.round <= 1) drawCatch();
-        else if (G.round === 2) drawForge(G.paused ? 0 : dt);
-        else if (G.round === 3) drawPct(G.paused ? 0 : dt);
-        else if (G.round === 4) drawBrew(G.paused ? 0 : dt);
-        else if (G.round === 5) drawGas(G.paused ? 0 : dt);
-        else if (G.round === 6) drawDil(G.paused ? 0 : dt);
-        else if (G.round === 7) drawMix(G.paused ? 0 : dt);
+        if (G.currentMech === "catch") drawCatch();
+        else if (G.currentMech === "forge") drawForge(G.paused ? 0 : dt);
+        else if (G.currentMech === "pct") drawPct(G.paused ? 0 : dt);
+        else if (G.currentMech === "brew") drawBrew(G.paused ? 0 : dt);
+        else if (G.currentMech === "gas") drawGas(G.paused ? 0 : dt);
+        else if (G.currentMech === "dil") drawDil(G.paused ? 0 : dt);
+        else if (G.currentMech === "mix") drawMix(G.paused ? 0 : dt);
+        else if (G.currentMech === "blast") drawBlast(dt);
+        else if (G.currentMech === "keypad") drawKeypad();
+        else if (G.currentMech === "conveyor") drawConveyor(dt);
+        else if (G.currentMech === "wheel") drawWheel(dt);
+        else if (G.currentMech === "balance") drawBalance(dt);
+        else if (G.currentMech === "radar") drawRadar(dt);
+        else if (G.currentMech === "valve") drawValve(dt);
+        else if (G.currentMech === "grid") drawGrid();
+        else if (G.currentMech === "burette") drawBurette(dt);
+        else if (G.currentMech === "circuit") drawCircuit(dt);
+        else if (G.currentMech === "cards") drawCards(dt);
+        else if (G.currentMech === "tuner") drawTuner(dt);
+        else if (G.currentMech === "pendulum") drawPendulum(dt);
 
         for (let i = G.particles.length - 1; i >= 0; i--) {
           const p = G.particles[i];
@@ -1882,10 +2773,20 @@
     // ==================== 16. INPUTS & EVENT WIRING ====================
     window.addEventListener("keydown", (e) => {
       if (!G.active || G.paused) return;
-      if (G.round <= 1) {
+      if (G.currentMech === "catch") {
         if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") rCatch.left = true;
         if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") rCatch.right = true;
         if (e.code === "Space") { e.preventDefault(); dumpBeaker(); }
+      } else if (G.currentMech === "keypad") {
+        if (/^[0-9.]$/.test(e.key)) pressKeypad(e.key);
+        else if (e.key === "Backspace") pressKeypad("⌫");
+        else if (e.key === "Enter") submitKeypad();
+      } else if (G.currentMech === "conveyor" && e.code === "Space") {
+        e.preventDefault(); grabConveyor();
+      } else if (G.currentMech === "wheel" && e.code === "Space") {
+        e.preventDefault(); lockWheel();
+      } else if (G.currentMech === "pendulum" && e.code === "Space") {
+        e.preventDefault(); strikePendulum();
       }
     });
     window.addEventListener("keyup", (e) => {
@@ -1895,11 +2796,18 @@
 
     let drag = false;
     const moveBeaker = (cx) => {
-      if (!G.active || G.paused || G.round > 1) return;
+      if (!G.active || G.paused || G.currentMech !== "catch") return;
       const r = gCanvas.getBoundingClientRect();
       rCatch.x = Math.max(rCatch.w / 2 + 12, Math.min(CW - rCatch.w / 2 - 12, cx - r.left));
     };
-    gCanvas.addEventListener("pointerdown", (e) => { drag = true; moveBeaker(e.clientX); });
+    gCanvas.addEventListener("pointerdown", (e) => {
+      if (G.currentMech === "blast") { handleBlastClick(e.clientX, e.clientY); return; }
+      if (G.currentMech === "radar") { handleRadarClick(e.clientX, e.clientY); return; }
+      if (G.currentMech === "grid") { handleGridClick(e.clientX, e.clientY); return; }
+      if (G.currentMech === "circuit") { handleCircuitClick(e.clientX, e.clientY); return; }
+      if (G.currentMech === "cards") { handleCardsClick(e.clientX, e.clientY); return; }
+      drag = true; moveBeaker(e.clientX);
+    });
     gCanvas.addEventListener("pointermove", (e) => { if (drag) moveBeaker(e.clientX); });
     window.addEventListener("pointerup", () => (drag = false));
 
@@ -1907,6 +2815,8 @@
       G.runSeed = makeRunSeed();
       G.runId = `${G.runSeed}_${Date.now()}`;
       G.runStartMs = Date.now();
+      G.roundOrder = shuffleArr([0, 1, 2, 3, 4, 5, 6, 7]);
+      G.usedMechs = [];
       G.score = 0; G.totalTime = 0; G.hits = 0; G.attempts = 0; G.roundLogs = [];
       G.active = true; G.paused = false;
       pingServerStart(G.runId);
